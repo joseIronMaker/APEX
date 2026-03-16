@@ -99,11 +99,11 @@ h1 { color: #58a6ff; font-size: 1.1em; padding: 10px 0 5px; }
       </div>
     </div>
     <div class="param-group">
-      <label>Adaptive C <span class="val" id="v_adaptive_c">-35</span></label>
+      <label>Adaptive C <span class="val" id="v_adaptive_c">-25</span></label>
       <div class="slider-row">
-        <input type="range" id="adaptive_c" min="-50" max="-5" step="1" value="-35"
+        <input type="range" id="adaptive_c" min="-50" max="-5" step="1" value="-25"
                oninput="updateParam(this, 'adaptive_c', 'int')">
-        <input type="number" id="n_adaptive_c" min="-50" max="-5" step="1" value="-35"
+        <input type="number" id="n_adaptive_c" min="-50" max="-5" step="1" value="-25"
                onchange="syncParam('adaptive_c', this.value, 'int')">
       </div>
     </div>
@@ -148,11 +148,11 @@ h1 { color: #58a6ff; font-size: 1.1em; padding: 10px 0 5px; }
       </div>
     </div>
     <div class="param-group">
-      <label>RANSAC Min Inliers <span class="val" id="v_ransac_min_inliers">15</span></label>
+      <label>RANSAC Min Inliers <span class="val" id="v_ransac_min_inliers">8</span></label>
       <div class="slider-row">
-        <input type="range" id="ransac_min_inliers" min="3" max="50" step="1" value="15"
+        <input type="range" id="ransac_min_inliers" min="3" max="50" step="1" value="8"
                oninput="updateParam(this, 'ransac_min_inliers', 'int')">
-        <input type="number" id="n_ransac_min_inliers" min="3" max="50" step="1" value="15"
+        <input type="number" id="n_ransac_min_inliers" min="3" max="50" step="1" value="8"
                onchange="syncParam('ransac_min_inliers', this.value, 'int')">
       </div>
     </div>
@@ -248,29 +248,29 @@ h1 { color: #58a6ff; font-size: 1.1em; padding: 10px 0 5px; }
 
     <div class="section-label">Perspective Trapezoid</div>
     <div class="param-group">
-      <label>Top-Left X (%) <span class="val" id="v_persp_top_left_pct">22</span></label>
+      <label>Top-Left X (%) <span class="val" id="v_persp_top_left_pct">28</span></label>
       <div class="slider-row">
-        <input type="range" id="persp_top_left_pct" min="0" max="50" step="1" value="22"
+        <input type="range" id="persp_top_left_pct" min="0" max="50" step="1" value="28"
                oninput="updateParam(this, 'persp_top_left_pct', 'int')">
-        <input type="number" id="n_persp_top_left_pct" min="0" max="50" step="1" value="22"
+        <input type="number" id="n_persp_top_left_pct" min="0" max="50" step="1" value="28"
                onchange="syncParam('persp_top_left_pct', this.value, 'int')">
       </div>
     </div>
     <div class="param-group">
-      <label>Top-Right X (%) <span class="val" id="v_persp_top_right_pct">78</span></label>
+      <label>Top-Right X (%) <span class="val" id="v_persp_top_right_pct">71</span></label>
       <div class="slider-row">
-        <input type="range" id="persp_top_right_pct" min="50" max="100" step="1" value="78"
+        <input type="range" id="persp_top_right_pct" min="50" max="100" step="1" value="71"
                oninput="updateParam(this, 'persp_top_right_pct', 'int')">
-        <input type="number" id="n_persp_top_right_pct" min="50" max="100" step="1" value="78"
+        <input type="number" id="n_persp_top_right_pct" min="50" max="100" step="1" value="71"
                onchange="syncParam('persp_top_right_pct', this.value, 'int')">
       </div>
     </div>
     <div class="param-group">
-      <label>Top Y (%) <span class="val" id="v_persp_top_y_pct">80</span></label>
+      <label>Top Y (%) <span class="val" id="v_persp_top_y_pct">50</span></label>
       <div class="slider-row">
-        <input type="range" id="persp_top_y_pct" min="20" max="85" step="1" value="80"
+        <input type="range" id="persp_top_y_pct" min="20" max="80" step="1" value="50"
                oninput="updateParam(this, 'persp_top_y_pct', 'int')">
-        <input type="number" id="n_persp_top_y_pct" min="20" max="85" step="1" value="80"
+        <input type="number" id="n_persp_top_y_pct" min="20" max="80" step="1" value="50"
                onchange="syncParam('persp_top_y_pct', this.value, 'int')">
       </div>
     </div>
@@ -293,11 +293,11 @@ h1 { color: #58a6ff; font-size: 1.1em; padding: 10px 0 5px; }
       </div>
     </div>
     <div class="param-group">
-      <label>Bot Y (%) <span class="val" id="v_persp_bot_y_pct">95</span></label>
+      <label>Bot Y (%) <span class="val" id="v_persp_bot_y_pct">100</span></label>
       <div class="slider-row">
-        <input type="range" id="persp_bot_y_pct" min="50" max="100" step="1" value="95"
+        <input type="range" id="persp_bot_y_pct" min="50" max="100" step="1" value="100"
                oninput="updateParam(this, 'persp_bot_y_pct', 'int')">
-        <input type="number" id="n_persp_bot_y_pct" min="50" max="100" step="1" value="95"
+        <input type="number" id="n_persp_bot_y_pct" min="50" max="100" step="1" value="100"
                onchange="syncParam('persp_bot_y_pct', this.value, 'int')">
       </div>
     </div>
@@ -498,15 +498,15 @@ class WebVideoNode(Node):
         self.get_logger().info('Web video server listening on port 8081')
         # In-memory cache of param values
         self._param_cache = {
-            'clahe_clip': 3.0, 'adaptive_block': 51, 'adaptive_c': -35,
+            'clahe_clip': 3.0, 'adaptive_block': 51, 'adaptive_c': -25,
             'sliding_margin': 60, 'sliding_minpix': 15,
-            'ransac_min_points': 30, 'ransac_min_inliers': 15,
+            'ransac_min_points': 30, 'ransac_min_inliers': 8,
             'poly_search_min': 30, 'nwindows': 9, 'smooth_alpha': 0.6,
             'lane_width_px': 90,
-            'persp_top_left_pct': 22, 'persp_top_right_pct': 78,
-            'persp_top_y_pct': 80,
+            'persp_top_left_pct': 28, 'persp_top_right_pct': 71,
+            'persp_top_y_pct': 50,
             'persp_bot_left_pct': 5, 'persp_bot_right_pct': 95,
-            'persp_bot_y_pct': 95,
+            'persp_bot_y_pct': 100,
             # New params
             'max_curvature_radius': 80.0,
             'use_color_filter': 1,

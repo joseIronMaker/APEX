@@ -542,11 +542,8 @@ public:
     }
 
     // ============================================================
-    // Threshold — Scanline gradient with edge pairing
-    // Adapted from FU-Berlin AutoModelCar approach.
-    // Instead of Canny (detects ALL edges), detects paired edges:
-    //   positive gradient (dark→bright) + negative (bright→dark) = lane marking.
-    // Reflections don't form proper pairs at lane marking width.
+    // Threshold — with color filter (Mejora 6) and illumination
+    // adaptation (Mejora 1B)
     // ============================================================
     Mat Threshold(Mat frame) {
         Mat frameHLS;
@@ -560,99 +557,59 @@ public:
         Mat L_clahe;
         clahe_->apply(L, L_clahe);
 
-        Mat binary = Mat::zeros(L_clahe.size(), CV_8UC1);
+        Mat binary;
+        Canny(L_clahe, binary, 50, 150);
+        Mat kernel_dilate = getStructuringElement(MORPH_RECT, Size(3, 3));
+        dilate(binary, binary, kernel_dilate, Point(-1,-1), 2);
 
-        int min_w = 3;    // min lane marking width (px)
-        int max_w = 25;   // max — rejects wide reflections
-        int nms_dist = 5; // non-maximum suppression distance
+        // Density check for auto color filter
+        int white_count_raw = cv::countNonZero(binary);
+        float density_raw = (float)white_count_raw / (float)binary.total();
 
-        for (int row = 1; row < L_clahe.rows - 1; row++) {
-            const uchar* pr = L_clahe.ptr<uchar>(row - 1);
-            const uchar* cr = L_clahe.ptr<uchar>(row);
-            const uchar* nr = L_clahe.ptr<uchar>(row + 1);
-
-            // Horizontal gradient with 3-row vertical context
-            // Kernel: [-1 -1 | +1 +1] weighted vertically (1,2,1)
-            int cols = L_clahe.cols;
-            std::vector<int> grad(cols, 0);
-
-            for (int c = 1; c < cols - 2; c++) {
-                int sum = -(int)pr[c-1] - (int)pr[c] + (int)pr[c+1] + (int)pr[c+2]
-                    + 2*(-(int)cr[c-1] - (int)cr[c] + (int)cr[c+1] + (int)cr[c+2])
-                        + -(int)nr[c-1] - (int)nr[c] + (int)nr[c+1] + (int)nr[c+2];
-                grad[c] = sum / 8;
-            }
-
-            // Auto threshold: 3x mean absolute gradient of this row
-            // Adapts per-row to local illumination — no manual parameter needed
-            float sum_abs = 0;
-            for (int c = 1; c < cols - 2; c++) sum_abs += std::abs(grad[c]);
-            int row_thresh = std::max(5, (int)(sum_abs / std::max(1, cols - 3) * 3.0f));
-
-            for (int c = 1; c < cols - 2; c++) {
-                if (std::abs(grad[c]) < row_thresh) grad[c] = 0;
-            }
-
-            // Non-maximum suppression with minimum distance
-            int last_pos_i = -nms_dist - 1, last_pos_v = 0;
-            int last_neg_i = -nms_dist - 1, last_neg_v = 0;
-
-            for (int c = 1; c < cols - 1; c++) {
-                if (grad[c] > 0) {
-                    if (grad[c] < grad[c-1] || grad[c] < grad[c+1]) {
-                        grad[c] = 0;
-                    } else if (c - last_pos_i <= nms_dist) {
-                        if (grad[c] > last_pos_v) {
-                            grad[last_pos_i] = 0;
-                            last_pos_i = c; last_pos_v = grad[c];
-                        } else { grad[c] = 0; }
-                    } else {
-                        last_pos_i = c; last_pos_v = grad[c];
-                    }
-                } else if (grad[c] < 0) {
-                    if (grad[c] > grad[c-1] || grad[c] > grad[c+1]) {
-                        grad[c] = 0;
-                    } else if (c - last_neg_i <= nms_dist) {
-                        if (grad[c] < last_neg_v) {
-                            grad[last_neg_i] = 0;
-                            last_neg_i = c; last_neg_v = grad[c];
-                        } else { grad[c] = 0; }
-                    } else {
-                        last_neg_i = c; last_neg_v = grad[c];
-                    }
-                }
-            }
-
-            // Collect surviving edges
-            struct Edge { int col; int val; };
-            std::vector<Edge> edges;
-            for (int c = 0; c < cols; c++) {
-                if (grad[c] != 0) edges.push_back({c, grad[c]});
-            }
-
-            // Pair consecutive positive→negative = lane marking
-            for (size_t i = 0; i + 1 < edges.size(); i++) {
-                if (edges[i].val > 0 && edges[i+1].val < 0) {
-                    int width = edges[i+1].col - edges[i].col;
-                    if (width >= min_w && width <= max_w) {
-                        int cx = (edges[i].col + edges[i+1].col) / 2;
-                        // Paint marking center (3px wide for sliding window)
-                        for (int dc = -1; dc <= 1; dc++) {
-                            int cc = cx + dc;
-                            if (cc >= 0 && cc < cols)
-                                binary.at<uchar>(row, cc) = 255;
-                        }
-                    }
-                    i++; // consumed the negative edge
-                }
-            }
+        // use_color_filter_: 0=off, 1=always on, 2=auto
+        bool apply_filter = false;
+        if (use_color_filter_ == 1) {
+            apply_filter = true;
+        } else if (use_color_filter_ == 2) {
+            apply_filter = (density_raw > 0.25f);
         }
 
-        // Illumination adaptation (Mejora 1B)
+        if (apply_filter) {
+            Mat white_mask;
+            inRange(birdeye_S_channel_, 0, sat_max_white_, white_mask);
+            binary = binary & white_mask;
+        }
+
+        // Remove wide blobs per row (keep only thin peaks = lane lines)
+        remove_wide_blobs(binary, 25);
+
+        // Illumination adaptation (Mejora 1B) — based on mean brightness
         float mean_brightness = cv::mean(L_clahe)[0];
         update_illumination(mean_brightness);
 
         return binary;
+    }
+
+    // ============================================================
+    // Remove horizontal runs of white pixels wider than max_width.
+    // Lane lines are thin (2-15px), reflections are wide blobs.
+    // ============================================================
+    void remove_wide_blobs(Mat& binary, int max_width) {
+        for (int r = 0; r < binary.rows; r++) {
+            uchar* row = binary.ptr<uchar>(r);
+            int run_start = -1;
+            for (int c = 0; c <= binary.cols; c++) {
+                bool white = (c < binary.cols) && (row[c] > 0);
+                if (white && run_start < 0) {
+                    run_start = c;
+                } else if (!white && run_start >= 0) {
+                    if (c - run_start > max_width) {
+                        memset(row + run_start, 0, c - run_start);
+                    }
+                    run_start = -1;
+                }
+            }
+        }
     }
 
     // ============================================================
