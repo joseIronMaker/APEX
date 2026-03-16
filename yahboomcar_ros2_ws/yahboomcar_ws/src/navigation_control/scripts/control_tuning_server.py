@@ -327,9 +327,12 @@ class ControlTuningNode(Node):
         env = os.environ.copy()
         if '/opt/ros/humble/bin' not in env.get('PATH', ''):
             env['PATH'] = '/opt/ros/humble/bin:' + env.get('PATH', '')
-        r = subprocess.run([ros2_bin, 'param', 'set', node, name, val_str],
-                          capture_output=True, text=True, timeout=5.0, env=env)
-        return r.returncode == 0, (r.stdout.strip() if r.returncode == 0 else r.stderr.strip())
+        try:
+            r = subprocess.run([ros2_bin, 'param', 'set', node, name, val_str],
+                              capture_output=True, text=True, timeout=2.0, env=env)
+            return r.returncode == 0, (r.stdout.strip() if r.returncode == 0 else r.stderr.strip())
+        except subprocess.TimeoutExpired:
+            return False, 'timeout'
 
     def set_remote_param(self, name, value):
         if name not in set(self.PARAM_NAMES):

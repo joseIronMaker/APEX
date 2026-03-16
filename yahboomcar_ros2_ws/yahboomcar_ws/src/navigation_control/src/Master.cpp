@@ -141,8 +141,12 @@ private:
     }
 
     void publish_stop() {
+        // Send stop multiple times to ensure driver receives it
         geometry_msgs::msg::Twist stop;
-        cmd_vel_pub_->publish(stop);
+        for (int i = 0; i < 5; i++) {
+            cmd_vel_pub_->publish(stop);
+        }
+        RCLCPP_INFO(this->get_logger(), "STOPPED");
     }
 
     // ============================================================
@@ -150,7 +154,6 @@ private:
     // ============================================================
     void control_loop() {
         if (!enabled_) {
-            publish_stop();
             return;
         }
 

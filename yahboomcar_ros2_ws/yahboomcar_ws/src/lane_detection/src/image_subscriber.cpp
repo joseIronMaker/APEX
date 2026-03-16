@@ -416,7 +416,15 @@ public:
             angle = 90;
             distance_center = 0;
         } else {
-            locate_lanes(img_edges, proc_frame);
+            // Skip heavy processing if almost no white pixels (robot lifted, no track)
+            int white_count = cv::countNonZero(img_edges);
+            float density = (float)white_count / (float)img_edges.total();
+            if (density < 0.002f) {
+                // Almost nothing detected — skip RANSAC/sliding window
+                update_lane_state(false, false);
+            } else {
+                locate_lanes(img_edges, proc_frame);
+            }
             draw_lines(lane_mask);
         }
 
@@ -1334,7 +1342,7 @@ public:
 
         // Heading error
         float row_near = PROC_HEIGHT - 1;
-        float row_far  = PROC_HEIGHT * 0.3f;
+        float row_far  = PROC_HEIGHT * 0.15f;
         float center_near = 0.5f * (dl[0] + dl[1]*row_near + dl[2]*row_near*row_near
                                   + dr[0] + dr[1]*row_near + dr[2]*row_near*row_near);
         float center_far  = 0.5f * (dl[0] + dl[1]*row_far + dl[2]*row_far*row_far
