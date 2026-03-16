@@ -99,11 +99,11 @@ h1 { color: #58a6ff; font-size: 1.1em; padding: 10px 0 5px; }
       </div>
     </div>
     <div class="param-group">
-      <label>Adaptive C <span class="val" id="v_adaptive_c">-25</span></label>
+      <label>Adaptive C <span class="val" id="v_adaptive_c">-35</span></label>
       <div class="slider-row">
-        <input type="range" id="adaptive_c" min="-50" max="-5" step="1" value="-25"
+        <input type="range" id="adaptive_c" min="-50" max="-5" step="1" value="-35"
                oninput="updateParam(this, 'adaptive_c', 'int')">
-        <input type="number" id="n_adaptive_c" min="-50" max="-5" step="1" value="-25"
+        <input type="number" id="n_adaptive_c" min="-50" max="-5" step="1" value="-35"
                onchange="syncParam('adaptive_c', this.value, 'int')">
       </div>
     </div>
@@ -148,11 +148,11 @@ h1 { color: #58a6ff; font-size: 1.1em; padding: 10px 0 5px; }
       </div>
     </div>
     <div class="param-group">
-      <label>RANSAC Min Inliers <span class="val" id="v_ransac_min_inliers">8</span></label>
+      <label>RANSAC Min Inliers <span class="val" id="v_ransac_min_inliers">15</span></label>
       <div class="slider-row">
-        <input type="range" id="ransac_min_inliers" min="3" max="50" step="1" value="8"
+        <input type="range" id="ransac_min_inliers" min="3" max="50" step="1" value="15"
                oninput="updateParam(this, 'ransac_min_inliers', 'int')">
-        <input type="number" id="n_ransac_min_inliers" min="3" max="50" step="1" value="8"
+        <input type="number" id="n_ransac_min_inliers" min="3" max="50" step="1" value="15"
                onchange="syncParam('ransac_min_inliers', this.value, 'int')">
       </div>
     </div>
@@ -215,6 +215,7 @@ h1 { color: #58a6ff; font-size: 1.1em; padding: 10px 0 5px; }
         <input type="number" id="n_lane_width_px" min="30" max="200" step="5" value="90"
                onchange="syncParam('lane_width_px', this.value, 'int')">
       </div>
+      <button onclick="calibrateLaneWidth()" style="margin-top:5px;padding:6px 16px;background:#2563eb;color:white;border:none;border-radius:4px;cursor:pointer;width:100%">Calibrar Ancho (ver ambos carriles)</button>
     </div>
 
     <div class="section-label">Navigation (No-Lines)</div>
@@ -248,29 +249,29 @@ h1 { color: #58a6ff; font-size: 1.1em; padding: 10px 0 5px; }
 
     <div class="section-label">Perspective Trapezoid</div>
     <div class="param-group">
-      <label>Top-Left X (%) <span class="val" id="v_persp_top_left_pct">28</span></label>
+      <label>Top-Left X (%) <span class="val" id="v_persp_top_left_pct">22</span></label>
       <div class="slider-row">
-        <input type="range" id="persp_top_left_pct" min="0" max="50" step="1" value="28"
+        <input type="range" id="persp_top_left_pct" min="0" max="50" step="1" value="22"
                oninput="updateParam(this, 'persp_top_left_pct', 'int')">
-        <input type="number" id="n_persp_top_left_pct" min="0" max="50" step="1" value="28"
+        <input type="number" id="n_persp_top_left_pct" min="0" max="50" step="1" value="22"
                onchange="syncParam('persp_top_left_pct', this.value, 'int')">
       </div>
     </div>
     <div class="param-group">
-      <label>Top-Right X (%) <span class="val" id="v_persp_top_right_pct">71</span></label>
+      <label>Top-Right X (%) <span class="val" id="v_persp_top_right_pct">78</span></label>
       <div class="slider-row">
-        <input type="range" id="persp_top_right_pct" min="50" max="100" step="1" value="71"
+        <input type="range" id="persp_top_right_pct" min="50" max="100" step="1" value="78"
                oninput="updateParam(this, 'persp_top_right_pct', 'int')">
-        <input type="number" id="n_persp_top_right_pct" min="50" max="100" step="1" value="71"
+        <input type="number" id="n_persp_top_right_pct" min="50" max="100" step="1" value="78"
                onchange="syncParam('persp_top_right_pct', this.value, 'int')">
       </div>
     </div>
     <div class="param-group">
-      <label>Top Y (%) <span class="val" id="v_persp_top_y_pct">50</span></label>
+      <label>Top Y (%) <span class="val" id="v_persp_top_y_pct">80</span></label>
       <div class="slider-row">
-        <input type="range" id="persp_top_y_pct" min="20" max="80" step="1" value="50"
+        <input type="range" id="persp_top_y_pct" min="20" max="85" step="1" value="80"
                oninput="updateParam(this, 'persp_top_y_pct', 'int')">
-        <input type="number" id="n_persp_top_y_pct" min="20" max="80" step="1" value="50"
+        <input type="number" id="n_persp_top_y_pct" min="20" max="85" step="1" value="80"
                onchange="syncParam('persp_top_y_pct', this.value, 'int')">
       </div>
     </div>
@@ -293,11 +294,11 @@ h1 { color: #58a6ff; font-size: 1.1em; padding: 10px 0 5px; }
       </div>
     </div>
     <div class="param-group">
-      <label>Bot Y (%) <span class="val" id="v_persp_bot_y_pct">100</span></label>
+      <label>Bot Y (%) <span class="val" id="v_persp_bot_y_pct">95</span></label>
       <div class="slider-row">
-        <input type="range" id="persp_bot_y_pct" min="50" max="100" step="1" value="100"
+        <input type="range" id="persp_bot_y_pct" min="50" max="100" step="1" value="95"
                oninput="updateParam(this, 'persp_bot_y_pct', 'int')">
-        <input type="number" id="n_persp_bot_y_pct" min="50" max="100" step="1" value="100"
+        <input type="number" id="n_persp_bot_y_pct" min="50" max="100" step="1" value="95"
                onchange="syncParam('persp_bot_y_pct', this.value, 'int')">
       </div>
     </div>
@@ -347,6 +348,26 @@ function syncParam(name, value, type) {
 
 function updateParam(el, name, type) {
   syncParam(name, el.value, type);
+}
+
+function calibrateLaneWidth() {
+  fetch('/set_param', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({name:'save_lane_width', value:'true', type:'bool'})})
+    .then(r => r.json()).then(d => {
+      if (d.ok) {
+        setTimeout(() => {
+          fetch('/get_params').then(r => r.json()).then(p => {
+            if (p.lane_width_px) {
+              document.getElementById('lane_width_px').value = p.lane_width_px;
+              document.getElementById('n_lane_width_px').value = p.lane_width_px;
+              document.getElementById('v_lane_width_px').textContent = p.lane_width_px;
+            }
+          }).catch(()=>{});
+          fetch('/save_config', { method: 'POST' });
+        }, 500);
+        alert('Ancho de carril guardado: ' + d.message);
+      } else { alert('Error: asegurate de que se vean AMBOS carriles (estado BOTH)'); }
+    });
 }
 
 function saveConfig() {
@@ -498,15 +519,15 @@ class WebVideoNode(Node):
         self.get_logger().info('Web video server listening on port 8081')
         # In-memory cache of param values
         self._param_cache = {
-            'clahe_clip': 3.0, 'adaptive_block': 51, 'adaptive_c': -25,
+            'clahe_clip': 3.0, 'adaptive_block': 51, 'adaptive_c': -35,
             'sliding_margin': 60, 'sliding_minpix': 15,
-            'ransac_min_points': 30, 'ransac_min_inliers': 8,
+            'ransac_min_points': 30, 'ransac_min_inliers': 15,
             'poly_search_min': 30, 'nwindows': 9, 'smooth_alpha': 0.6,
             'lane_width_px': 90,
-            'persp_top_left_pct': 28, 'persp_top_right_pct': 71,
-            'persp_top_y_pct': 50,
+            'persp_top_left_pct': 22, 'persp_top_right_pct': 78,
+            'persp_top_y_pct': 80,
             'persp_bot_left_pct': 5, 'persp_bot_right_pct': 95,
-            'persp_bot_y_pct': 100,
+            'persp_bot_y_pct': 95,
             # New params
             'max_curvature_radius': 80.0,
             'use_color_filter': 1,
@@ -566,7 +587,7 @@ class WebVideoNode(Node):
             # New params
             'max_curvature_radius', 'use_color_filter', 'sat_max_white',
             'recovery_blend_frames', 'max_inertial_frames',
-            'inertial_straighten_rate',
+            'inertial_straighten_rate', 'save_lane_width',
         }
         if name not in allowed:
             return False, f'Unknown param: {name}'
