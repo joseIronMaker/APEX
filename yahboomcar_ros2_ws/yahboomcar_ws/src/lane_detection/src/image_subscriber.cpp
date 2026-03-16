@@ -92,9 +92,10 @@ private:
     std::vector<float> calib_sat_values_;
 
     // === Illumination adaptation (Mejora 1B) ===
-    float illum_ema_ = 0.0f;
+    float illum_ema_ = 0.0f;       // EMA of mean brightness
     bool illum_has_history_ = false;
     float adaptive_c_base_;
+    int adaptive_c_user_;           // user-set center value
 
     // === RANSAC inlier ratios (Mejora 7) ===
     float left_inlier_ratio_ = 0.0f;
@@ -143,6 +144,7 @@ private:
     double max_curvature_radius_;
     int use_color_filter_;
     int sat_max_white_;
+    int sat_max_white_user_;
     int recovery_blend_frames_;
     int max_inertial_frames_;
     double inertial_straighten_rate_;
@@ -164,26 +166,26 @@ public:
 
         // --- Existing tunable parameters ---
         this->declare_parameter("adaptive_block", 51);
-        this->declare_parameter("adaptive_c", -25);
+        this->declare_parameter("adaptive_c", -35);
         this->declare_parameter("clahe_clip", 3.0);
         this->declare_parameter("sliding_margin", 40);
         this->declare_parameter("sliding_minpix", 15);
         this->declare_parameter("ransac_min_points", 30);
-        this->declare_parameter("ransac_min_inliers", 8);
+        this->declare_parameter("ransac_min_inliers", 15);
         this->declare_parameter("poly_search_min", 30);
         this->declare_parameter("nwindows", 9);
         this->declare_parameter("smooth_alpha", 0.6);
         this->declare_parameter("lane_width_px", 90);
-        this->declare_parameter("persp_top_left_pct", 20);
-        this->declare_parameter("persp_top_right_pct", 80);
-        this->declare_parameter("persp_top_y_pct", 60);
-        this->declare_parameter("persp_bot_left_pct", 0);
-        this->declare_parameter("persp_bot_right_pct", 100);
-        this->declare_parameter("persp_bot_y_pct", 75);
+        this->declare_parameter("persp_top_left_pct", 22);
+        this->declare_parameter("persp_top_right_pct", 78);
+        this->declare_parameter("persp_top_y_pct", 80);
+        this->declare_parameter("persp_bot_left_pct", 5);
+        this->declare_parameter("persp_bot_right_pct", 95);
+        this->declare_parameter("persp_bot_y_pct", 95);
 
         // --- New tunable parameters ---
-        this->declare_parameter("max_curvature_radius", 0.0);
-        this->declare_parameter("use_color_filter", 2);
+        this->declare_parameter("max_curvature_radius", 80.0);
+        this->declare_parameter("use_color_filter", 1);
         this->declare_parameter("sat_max_white", 60);
         this->declare_parameter("recovery_blend_frames", 10);
         this->declare_parameter("max_inertial_frames", 90);
@@ -196,6 +198,8 @@ public:
         calib_frames_needed_ = this->get_parameter("calib_frames_needed").as_int();
         calib_state_ = (calib_frames_needed_ > 0) ? CalibState::CALIBRATING : CalibState::RUNNING;
         adaptive_c_base_ = (float)adaptive_c_;
+        adaptive_c_user_ = adaptive_c_;
+        sat_max_white_user_ = sat_max_white_;
 
         // Register param callback
         param_cb_handle_ = this->add_on_set_parameters_callback(
@@ -297,6 +301,7 @@ public:
             } else if (p.get_name() == "adaptive_c") {
                 adaptive_c_ = p.as_int();
                 adaptive_c_base_ = (float)adaptive_c_;
+                adaptive_c_user_ = adaptive_c_;
             } else if (p.get_name() == "sliding_margin") {
                 sliding_margin_ = p.as_int();
             } else if (p.get_name() == "sliding_minpix") {
@@ -331,6 +336,7 @@ public:
                 use_color_filter_ = p.as_int();
             } else if (p.get_name() == "sat_max_white") {
                 sat_max_white_ = p.as_int();
+                sat_max_white_user_ = sat_max_white_;
             } else if (p.get_name() == "recovery_blend_frames") {
                 recovery_blend_frames_ = p.as_int();
             } else if (p.get_name() == "max_inertial_frames") {
@@ -457,20 +463,20 @@ public:
                      state_names[(int)lane_state_], last_confidence_ * 100);
             putText(frame, state_buf, Point2f(2, 45), 0, 0.5, Scalar(255, 128, 0), 1);
 
-            // Illumination bar
-            int bar_w = (int)(illum_ema_ * 200);
+            // Illumination bar (brightness 0-255 mapped to bar width)
+            int bar_w = (int)(illum_ema_ * 200.0f / 255.0f);
             Scalar bar_color;
-            if (illum_ema_ > 0.15f)
-                bar_color = Scalar(0, 0, 255);
-            else if (illum_ema_ < 0.03f)
-                bar_color = Scalar(255, 0, 0);
+            if (illum_ema_ > 160.0f)
+                bar_color = Scalar(0, 0, 255);   // bright = red
+            else if (illum_ema_ < 80.0f)
+                bar_color = Scalar(255, 0, 0);    // dark = blue
             else
-                bar_color = Scalar(0, 255, 0);
+                bar_color = Scalar(0, 255, 0);    // normal = green
             rectangle(frame, Point(10, out_h - 30),
                       Point(10 + bar_w, out_h - 20), bar_color, -1);
             char illum_buf[64];
-            snprintf(illum_buf, sizeof(illum_buf), "C=%d dens=%.1f%%",
-                     adaptive_c_, illum_ema_ * 100);
+            snprintf(illum_buf, sizeof(illum_buf), "C=%d S=%d brt=%.0f",
+                     adaptive_c_, sat_max_white_, illum_ema_);
             putText(frame, illum_buf, Point(10, out_h - 35),
                     FONT_HERSHEY_SIMPLEX, 0.4, Scalar(255, 255, 255), 1);
         }
@@ -552,25 +558,19 @@ public:
         clahe_->apply(L, L_clahe);
 
         Mat binary;
-        adaptiveThreshold(L_clahe, binary, 255, ADAPTIVE_THRESH_GAUSSIAN_C,
-                          THRESH_BINARY, adaptive_block_, adaptive_c_);
+        Canny(L_clahe, binary, 50, 150);
+        Mat kernel_dilate = getStructuringElement(MORPH_RECT, Size(3, 3));
+        dilate(binary, binary, kernel_dilate, Point(-1,-1), 2);
 
-        Mat kernel_open = getStructuringElement(MORPH_RECT, Size(3, 3));
-        Mat kernel_close = getStructuringElement(MORPH_RECT, Size(5, 5));
-        morphologyEx(binary, binary, MORPH_OPEN, kernel_open);
-        morphologyEx(binary, binary, MORPH_CLOSE, kernel_close);
-
-        // Illumination check BEFORE color filter
+        // Density check for auto color filter
         int white_count_raw = cv::countNonZero(binary);
         float density_raw = (float)white_count_raw / (float)binary.total();
 
-        // Auto color filter: activate only when too much brightness/glare
-        // use_color_filter_: 0=off, 1=always on, 2=auto (default)
+        // use_color_filter_: 0=off, 1=always on, 2=auto
         bool apply_filter = false;
         if (use_color_filter_ == 1) {
             apply_filter = true;
         } else if (use_color_filter_ == 2) {
-            // Auto: only filter when density > 25% (lots of glare)
             apply_filter = (density_raw > 0.25f);
         }
 
@@ -580,39 +580,67 @@ public:
             binary = binary & white_mask;
         }
 
-        // Illumination adaptation (Mejora 1B)
-        int white_count = cv::countNonZero(binary);
-        update_illumination(white_count, binary.total());
+        // Remove wide blobs per row (keep only thin peaks = lane lines)
+        remove_wide_blobs(binary, 25);
+
+        // Illumination adaptation (Mejora 1B) — based on mean brightness
+        float mean_brightness = cv::mean(L_clahe)[0];
+        update_illumination(mean_brightness);
 
         return binary;
     }
 
     // ============================================================
-    // Illumination adaptation (Mejora 1B)
-    // Conservative: slow drift (±0.1/frame), wide dead zone (2%-20%),
-    // tight clamp (-35 to -15). Only reacts to extreme lighting.
+    // Remove horizontal runs of white pixels wider than max_width.
+    // Lane lines are thin (2-15px), reflections are wide blobs.
     // ============================================================
-    void update_illumination(int white_pixels, size_t total_pixels) {
-        float density = (float)white_pixels / (float)total_pixels;
+    void remove_wide_blobs(Mat& binary, int max_width) {
+        for (int r = 0; r < binary.rows; r++) {
+            uchar* row = binary.ptr<uchar>(r);
+            int run_start = -1;
+            for (int c = 0; c <= binary.cols; c++) {
+                bool white = (c < binary.cols) && (row[c] > 0);
+                if (white && run_start < 0) {
+                    run_start = c;
+                } else if (!white && run_start >= 0) {
+                    if (c - run_start > max_width) {
+                        memset(row + run_start, 0, c - run_start);
+                    }
+                    run_start = -1;
+                }
+            }
+        }
+    }
 
+    // ============================================================
+    // Illumination adaptation (Mejora 1B)
+    // Uses mean brightness to scale adaptive_c around user's value.
+    // Dark zones → more permissive, bright zones → more strict.
+    // ============================================================
+    void update_illumination(float mean_brightness) {
         if (!illum_has_history_) {
-            illum_ema_ = density;
+            illum_ema_ = mean_brightness;
             illum_has_history_ = true;
         } else {
-            illum_ema_ = 0.05f * density + 0.95f * illum_ema_;
+            // Asymmetric EMA: fast when brighter (react to glare), slow when darker
+            float alpha = (mean_brightness > illum_ema_) ? 0.4f : 0.12f;
+            illum_ema_ = alpha * mean_brightness + (1.0f - alpha) * illum_ema_;
         }
 
-        // Only adapt in extreme conditions, slow drift
-        if (illum_ema_ > 0.20f) {
-            // Too bright — make threshold more demanding
-            adaptive_c_base_ = std::max(-35.0f, adaptive_c_base_ - 0.1f);
-        } else if (illum_ema_ < 0.02f) {
-            // Too dark — make threshold more permissive
-            adaptive_c_base_ = std::min(-15.0f, adaptive_c_base_ + 0.1f);
-        }
-        // Between 2%-20%: don't touch — normal range
-
+        // Reference brightness ~120 = no adjustment
+        // Dark (<40): shift adaptive_c up to +25 (very permissive)
+        // Bright (>180): shift adaptive_c down by -10 (more strict)
+        float offset = (120.0f - illum_ema_) * 0.25f;
+        offset = std::max(-10.0f, std::min(25.0f, offset));
+        adaptive_c_base_ = (float)adaptive_c_user_ + offset;
         adaptive_c_ = (int)adaptive_c_base_;
+
+        // Adaptive sat_max_white: same idea
+        // Bright (>160): lower sat_max_white (filter glare aggressively)
+        // Dark (<60): raise sat_max_white more (keep dim lane lines)
+        float sat_offset = (120.0f - illum_ema_) * 0.3f;
+        sat_offset = std::max(-25.0f, std::min(30.0f, sat_offset));
+        sat_max_white_ = std::max(20, std::min(120, sat_max_white_user_ + (int)sat_offset));
     }
 
     // ============================================================
@@ -1343,6 +1371,29 @@ public:
             if (rb < lb + 20) {
                 RCLCPP_INFO(this->get_logger(),
                     "SANITY: right(%.0f) < left(%.0f)+20, rejecting right", rb, lb);
+                find_line_right = false;
+            }
+        }
+
+        // Jump rejection: if line base jumps too far from smoothed, reject it
+        float max_jump = PROC_WIDTH * 0.25f;  // max 25% of image width per frame
+        if (find_line_left && has_smooth_left_) {
+            float y = (float)(img.rows - 1);
+            float new_x = polyleft[0] + polyleft[1]*y + polyleft[2]*y*y;
+            float old_x = polyleft_smooth[0] + polyleft_smooth[1]*y + polyleft_smooth[2]*y*y;
+            if (std::abs(new_x - old_x) > max_jump) {
+                RCLCPP_INFO(this->get_logger(),
+                    "JUMP reject LEFT: %.0f -> %.0f (jump=%.0f)", old_x, new_x, std::abs(new_x-old_x));
+                find_line_left = false;
+            }
+        }
+        if (find_line_right && has_smooth_right_) {
+            float y = (float)(img.rows - 1);
+            float new_x = polyright[0] + polyright[1]*y + polyright[2]*y*y;
+            float old_x = polyright_smooth[0] + polyright_smooth[1]*y + polyright_smooth[2]*y*y;
+            if (std::abs(new_x - old_x) > max_jump) {
+                RCLCPP_INFO(this->get_logger(),
+                    "JUMP reject RIGHT: %.0f -> %.0f (jump=%.0f)", old_x, new_x, std::abs(new_x-old_x));
                 find_line_right = false;
             }
         }
