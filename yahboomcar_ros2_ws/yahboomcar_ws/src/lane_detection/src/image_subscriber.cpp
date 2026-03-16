@@ -674,6 +674,24 @@ public:
             }
         }
 
+        // White color filter: keep only pixels where the original image
+        // has high lightness and low saturation (= white lane markings).
+        // This eliminates gradients from reflections, shadows, and textures
+        // that aren't actual white lane lines.
+        if (use_color_filter_ >= 1) {
+            Mat white_mask;
+            // L channel (from HLS): white = high lightness (>160)
+            // S channel (from HLS): white = low saturation (<sat_max_white_)
+            Mat L_thresh, S_thresh;
+            threshold(L_clahe, L_thresh, 160, 255, THRESH_BINARY);
+            threshold(birdeye_S_channel_, S_thresh, sat_max_white_, 255, THRESH_BINARY_INV);
+            bitwise_and(L_thresh, S_thresh, white_mask);
+            // Dilate to cover the gradient zone around the white marking
+            Mat kernel_d = getStructuringElement(MORPH_RECT, Size(7, 7));
+            dilate(white_mask, white_mask, kernel_d);
+            bitwise_and(binary, white_mask, binary);
+        }
+
         // Illumination adaptation (Mejora 1B)
         float mean_brightness = cv::mean(L_clahe)[0];
         update_illumination(mean_brightness);
