@@ -105,12 +105,20 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.168 \
 ### Trapecio (Perspectiva)
 | Parámetro | Valor |
 |-----------|-------|
-| persp_top_left_pct | 20 |
-| persp_top_right_pct | 80 |
-| persp_top_y_pct | 60 |
-| persp_bot_left_pct | 0 |
-| persp_bot_right_pct | 100 |
-| persp_bot_y_pct | 75 |
+| persp_top_left_pct | 22 |
+| persp_top_right_pct | 78 |
+| persp_top_y_pct | 80 |
+| persp_bot_left_pct | 5 |
+| persp_bot_right_pct | 95 |
+| persp_bot_y_pct | 95 |
+
+### Detección (Threshold/RANSAC)
+| Parámetro | Valor |
+|-----------|-------|
+| adaptive_c | -35 |
+| ransac_min_inliers | 15 |
+| use_color_filter | 1 |
+| max_curvature_radius | 80.0 |
 
 ## Troubleshooting
 
