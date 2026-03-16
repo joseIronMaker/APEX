@@ -930,19 +930,19 @@ public:
     // Modified: outputs inlier_ratio + curvature validation (Mejora 4,7)
     // ============================================================
     bool regression_left() {
-        if ((int)left_points.size() < ransac_min_points_) {
-            RCLCPP_DEBUG(this->get_logger(), "LEFT: only %d pts (need %d)",
-                         (int)left_points.size(), ransac_min_points_);
+        int npts = (int)left_points.size();
+        if (npts < 2) {
             left_inlier_ratio_ = 0.0f;
             return false;
         }
-        bool ok = polyfit_ransac(left_points, polyleft, 150, 12.0, &left_inlier_ratio_);
+        bool ok = false;
+        if (npts >= ransac_min_points_) {
+            ok = polyfit_ransac(left_points, polyleft, 150, 12.0, &left_inlier_ratio_);
+        }
         if (!ok) {
             ok = linear_fit(left_points, polyleft);
             if (ok) {
-                left_inlier_ratio_ = 0.5f;
-                RCLCPP_INFO(this->get_logger(), "LEFT: RANSAC fail, linear fallback OK (%d pts)",
-                            (int)left_points.size());
+                left_inlier_ratio_ = 0.4f;
             }
         }
         if (ok) {
@@ -962,19 +962,19 @@ public:
     }
 
     bool regression_right() {
-        if ((int)right_points.size() < ransac_min_points_) {
-            RCLCPP_DEBUG(this->get_logger(), "RIGHT: only %d pts (need %d)",
-                         (int)right_points.size(), ransac_min_points_);
+        int npts = (int)right_points.size();
+        if (npts < 2) {
             right_inlier_ratio_ = 0.0f;
             return false;
         }
-        bool ok = polyfit_ransac(right_points, polyright, 150, 12.0, &right_inlier_ratio_);
+        bool ok = false;
+        if (npts >= ransac_min_points_) {
+            ok = polyfit_ransac(right_points, polyright, 150, 12.0, &right_inlier_ratio_);
+        }
         if (!ok) {
             ok = linear_fit(right_points, polyright);
             if (ok) {
-                right_inlier_ratio_ = 0.5f;
-                RCLCPP_INFO(this->get_logger(), "RIGHT: RANSAC fail, linear fallback OK (%d pts)",
-                            (int)right_points.size());
+                right_inlier_ratio_ = 0.4f;
             }
         }
         if (ok) {
