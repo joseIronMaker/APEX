@@ -63,14 +63,14 @@ private:
 public:
     Master() : Node("master_control") {
         // Main gains
-        this->declare_parameter("kp_cte", 0.7);
-        this->declare_parameter("kp_heading", 0.5);
-        this->declare_parameter("kff", 0.45);
-        this->declare_parameter("max_speed", 0.30);
+        this->declare_parameter("kp_cte", 0.4);
+        this->declare_parameter("kp_heading", 0.8);
+        this->declare_parameter("kff", 0.65);
+        this->declare_parameter("max_speed", 0.17);
 
         // Secondary
-        this->declare_parameter("kv_curve", 0.5);
-        this->declare_parameter("max_angular", 0.8);
+        this->declare_parameter("kv_curve", 0.7);
+        this->declare_parameter("max_angular", 1.0);
         this->declare_parameter("enabled", false);
 
         load_params();

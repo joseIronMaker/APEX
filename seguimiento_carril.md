@@ -95,12 +95,12 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.168 \
 ### Controlador (Master)
 | Parámetro | Valor | Función |
 |-----------|-------|---------|
-| kp_cte | 0.7 | Corrección lateral (centrado) |
-| kp_heading | 0.5 | Alineación angular (seguir curvas) |
-| kff | 0.45 | Feedforward de curvatura (anticipar curvas) |
-| max_speed | 0.30 | Velocidad máxima en recta (m/s) |
-| kv_curve | 0.5 | Reducción de velocidad en curvas |
-| max_angular | 0.8 | Límite de steering |
+| kp_cte | 0.4 | Corrección lateral (centrado) |
+| kp_heading | 0.8 | Alineación angular (seguir curvas) |
+| kff | 0.65 | Feedforward de curvatura (anticipar curvas) |
+| max_speed | 0.17 | Velocidad máxima en recta (m/s) |
+| kv_curve | 0.7 | Reducción de velocidad en curvas |
+| max_angular | 1.0 | Límite de steering |
 
 ### Trapecio (Perspectiva)
 | Parámetro | Valor |
@@ -116,7 +116,10 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.168 \
 | Parámetro | Valor |
 |-----------|-------|
 | adaptive_c | -35 |
-| ransac_min_inliers | 15 |
+| ransac_min_inliers | 5 |
+| ransac_min_points | 15 |
+| sliding_margin | 45 |
+| lane_width_px | 45 (auto-calibrado) |
 | use_color_filter | 1 |
 | max_curvature_radius | 80.0 |
 

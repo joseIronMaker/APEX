@@ -169,14 +169,14 @@ public:
         this->declare_parameter("adaptive_block", 51);
         this->declare_parameter("adaptive_c", -35);
         this->declare_parameter("clahe_clip", 3.0);
-        this->declare_parameter("sliding_margin", 40);
+        this->declare_parameter("sliding_margin", 45);
         this->declare_parameter("sliding_minpix", 15);
-        this->declare_parameter("ransac_min_points", 30);
-        this->declare_parameter("ransac_min_inliers", 15);
-        this->declare_parameter("poly_search_min", 30);
+        this->declare_parameter("ransac_min_points", 15);
+        this->declare_parameter("ransac_min_inliers", 5);
+        this->declare_parameter("poly_search_min", 15);
         this->declare_parameter("nwindows", 9);
         this->declare_parameter("smooth_alpha", 0.6);
-        this->declare_parameter("lane_width_px", 90);
+        this->declare_parameter("lane_width_px", 45);
         this->declare_parameter("persp_top_left_pct", 22);
         this->declare_parameter("persp_top_right_pct", 84);
         this->declare_parameter("persp_top_y_pct", 80);
@@ -872,6 +872,12 @@ public:
         int *locate_histogram = Histogram(img);
         int leftx_current = locate_histogram[0];
         int rightx_current = locate_histogram[1];
+
+        // Auto-calibrate lane_width_px from histogram peaks
+        int hist_width = rightx_current - leftx_current;
+        if (hist_width > 20 && hist_width < img.cols * 3 / 4) {
+            lane_width_px_ = hist_width;
+        }
 
         for (int window = 0; window < nwindows; window++) {
             int win_y_low  = img.rows - (window + 1) * window_height;

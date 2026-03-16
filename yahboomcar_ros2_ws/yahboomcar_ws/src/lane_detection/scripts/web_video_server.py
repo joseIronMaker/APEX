@@ -140,20 +140,20 @@ h1 { color: #58a6ff; font-size: 1.1em; padding: 10px 0 5px; }
 
     <div class="section-label">Regression</div>
     <div class="param-group">
-      <label>RANSAC Min Points <span class="val" id="v_ransac_min_points">30</span></label>
+      <label>RANSAC Min Points <span class="val" id="v_ransac_min_points">15</span></label>
       <div class="slider-row">
-        <input type="range" id="ransac_min_points" min="5" max="100" step="5" value="30"
+        <input type="range" id="ransac_min_points" min="5" max="100" step="5" value="15"
                oninput="updateParam(this, 'ransac_min_points', 'int')">
-        <input type="number" id="n_ransac_min_points" min="5" max="100" step="1" value="30"
+        <input type="number" id="n_ransac_min_points" min="5" max="100" step="1" value="15"
                onchange="syncParam('ransac_min_points', this.value, 'int')">
       </div>
     </div>
     <div class="param-group">
-      <label>RANSAC Min Inliers <span class="val" id="v_ransac_min_inliers">15</span></label>
+      <label>RANSAC Min Inliers <span class="val" id="v_ransac_min_inliers">5</span></label>
       <div class="slider-row">
-        <input type="range" id="ransac_min_inliers" min="3" max="50" step="1" value="15"
+        <input type="range" id="ransac_min_inliers" min="3" max="50" step="1" value="5"
                oninput="updateParam(this, 'ransac_min_inliers', 'int')">
-        <input type="number" id="n_ransac_min_inliers" min="3" max="50" step="1" value="15"
+        <input type="number" id="n_ransac_min_inliers" min="3" max="50" step="1" value="5"
                onchange="syncParam('ransac_min_inliers', this.value, 'int')">
       </div>
     </div>
@@ -178,11 +178,11 @@ h1 { color: #58a6ff; font-size: 1.1em; padding: 10px 0 5px; }
       </div>
     </div>
     <div class="param-group">
-      <label>Window Margin (px) <span class="val" id="v_sliding_margin">60</span></label>
+      <label>Window Margin (px) <span class="val" id="v_sliding_margin">45</span></label>
       <div class="slider-row">
-        <input type="range" id="sliding_margin" min="10" max="160" step="5" value="60"
+        <input type="range" id="sliding_margin" min="10" max="160" step="5" value="45"
                oninput="updateParam(this, 'sliding_margin', 'int')">
-        <input type="number" id="n_sliding_margin" min="10" max="160" step="1" value="60"
+        <input type="number" id="n_sliding_margin" min="10" max="160" step="1" value="45"
                onchange="syncParam('sliding_margin', this.value, 'int')">
       </div>
     </div>
@@ -209,11 +209,11 @@ h1 { color: #58a6ff; font-size: 1.1em; padding: 10px 0 5px; }
 
     <div class="section-label">Geometry (40cm = lane width)</div>
     <div class="param-group">
-      <label>Lane Width (bird-eye px) <span class="val" id="v_lane_width_px">90</span></label>
+      <label>Lane Width (bird-eye px) <span class="val" id="v_lane_width_px">45</span></label>
       <div class="slider-row">
-        <input type="range" id="lane_width_px" min="30" max="200" step="5" value="90"
+        <input type="range" id="lane_width_px" min="30" max="200" step="5" value="45"
                oninput="updateParam(this, 'lane_width_px', 'int')">
-        <input type="number" id="n_lane_width_px" min="30" max="200" step="5" value="90"
+        <input type="number" id="n_lane_width_px" min="30" max="200" step="5" value="45"
                onchange="syncParam('lane_width_px', this.value, 'int')">
       </div>
       <button onclick="calibrateLaneWidth()" style="margin-top:5px;padding:6px 16px;background:#2563eb;color:white;border:none;border-radius:4px;cursor:pointer;width:100%">Calibrar Ancho (ver ambos carriles)</button>
@@ -521,10 +521,10 @@ class WebVideoNode(Node):
         # In-memory cache of param values
         self._param_cache = {
             'clahe_clip': 3.0, 'adaptive_block': 51, 'adaptive_c': -35,
-            'sliding_margin': 60, 'sliding_minpix': 15,
-            'ransac_min_points': 30, 'ransac_min_inliers': 15,
-            'poly_search_min': 30, 'nwindows': 9, 'smooth_alpha': 0.6,
-            'lane_width_px': 90,
+            'sliding_margin': 45, 'sliding_minpix': 15,
+            'ransac_min_points': 15, 'ransac_min_inliers': 5,
+            'poly_search_min': 15, 'nwindows': 9, 'smooth_alpha': 0.6,
+            'lane_width_px': 45,
             'persp_top_left_pct': 22, 'persp_top_right_pct': 84,
             'persp_top_y_pct': 80,
             'persp_bot_left_pct': 5, 'persp_bot_right_pct': 100,
