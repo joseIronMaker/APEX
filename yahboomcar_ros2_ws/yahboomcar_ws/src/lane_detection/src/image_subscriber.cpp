@@ -578,39 +578,43 @@ public:
 
         int min_w = 3;    // min lane marking width (px)
         int max_w = 25;   // max — rejects wide reflections
-        int nms_dist = 5; // non-maximum suppression distance
+        int nms_dist = 10; // non-maximum suppression distance (FU-Berlin: 10)
 
-        for (int row = 1; row < L_clahe.rows - 1; row++) {
+        for (int row = 2; row < L_clahe.rows - 2; row++) {
             const uchar* pr = L_clahe.ptr<uchar>(row - 1);
             const uchar* cr = L_clahe.ptr<uchar>(row);
             const uchar* nr = L_clahe.ptr<uchar>(row + 1);
 
-            // Horizontal gradient with 3-row vertical context
-            // Kernel: [-1 -1 | +1 +1] weighted vertically (1,2,1)
+            // Wide horizontal gradient kernel (FU-Berlin style, 9px)
+            // [-1,-1,-1,0,+1,+2,+1,0,-1] with 3-row vertical context (1,2,1)
             int cols = L_clahe.cols;
             std::vector<int> grad(cols, 0);
 
-            for (int c = 1; c < cols - 2; c++) {
-                int sum = -(int)pr[c-1] - (int)pr[c] + (int)pr[c+1] + (int)pr[c+2]
-                    + 2*(-(int)cr[c-1] - (int)cr[c] + (int)cr[c+1] + (int)cr[c+2])
-                        + -(int)nr[c-1] - (int)nr[c] + (int)nr[c+1] + (int)nr[c+2];
-                grad[c] = sum / 8;
+            for (int c = 4; c < cols - 4; c++) {
+                int sum = 0;
+                const uchar* rows[3] = {pr, cr, nr};
+                int weights[3] = {1, 2, 1};
+                for (int r = 0; r < 3; r++) {
+                    const uchar* rr = rows[r];
+                    int w = weights[r];
+                    sum += w * (-(int)rr[c-4] - (int)rr[c-3] - (int)rr[c-2]
+                               + (int)rr[c+1] + 2*(int)rr[c+2] + (int)rr[c+3]);
+                }
+                grad[c] = sum / 16;
             }
 
-            // Auto threshold: 3x mean absolute gradient per HALF-row
-            // Each half gets its own threshold so a bright edge on one side
-            // doesn't suppress a weaker edge on the other side
+            // Auto threshold: 2x mean absolute gradient per HALF-row
             int mid = cols / 2;
             float sum_L = 0, sum_R = 0;
             int cnt_L = 0, cnt_R = 0;
-            for (int c = 1; c < cols - 2; c++) {
+            for (int c = 4; c < cols - 4; c++) {
                 if (c < mid) { sum_L += std::abs(grad[c]); cnt_L++; }
                 else         { sum_R += std::abs(grad[c]); cnt_R++; }
             }
-            int thresh_L = std::max(5, (int)(sum_L / std::max(1, cnt_L) * 3.0f));
-            int thresh_R = std::max(5, (int)(sum_R / std::max(1, cnt_R) * 3.0f));
+            int thresh_L = std::max(4, (int)(sum_L / std::max(1, cnt_L) * 2.0f));
+            int thresh_R = std::max(4, (int)(sum_R / std::max(1, cnt_R) * 2.0f));
 
-            for (int c = 1; c < cols - 2; c++) {
+            for (int c = 4; c < cols - 4; c++) {
                 int t = (c < mid) ? thresh_L : thresh_R;
                 if (std::abs(grad[c]) < t) grad[c] = 0;
             }
