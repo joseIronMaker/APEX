@@ -12,8 +12,9 @@ from cv_bridge import CvBridge
 import cv2
 import json
 import os
-import shutil
-import subprocess
+import shutil  # kept for potential future use
+from rcl_interfaces.srv import SetParameters
+from rcl_interfaces.msg import Parameter as RosParameter, ParameterValue, ParameterType
 import threading
 import socket
 from http.server import HTTPServer, BaseHTTPRequestHandler
@@ -258,11 +259,11 @@ h1 { color: #58a6ff; font-size: 1.1em; padding: 10px 0 5px; }
       </div>
     </div>
     <div class="param-group">
-      <label>Top-Right X (%) <span class="val" id="v_persp_top_right_pct">78</span></label>
+      <label>Top-Right X (%) <span class="val" id="v_persp_top_right_pct">84</span></label>
       <div class="slider-row">
-        <input type="range" id="persp_top_right_pct" min="50" max="100" step="1" value="78"
+        <input type="range" id="persp_top_right_pct" min="50" max="100" step="1" value="84"
                oninput="updateParam(this, 'persp_top_right_pct', 'int')">
-        <input type="number" id="n_persp_top_right_pct" min="50" max="100" step="1" value="78"
+        <input type="number" id="n_persp_top_right_pct" min="50" max="100" step="1" value="84"
                onchange="syncParam('persp_top_right_pct', this.value, 'int')">
       </div>
     </div>
@@ -285,11 +286,11 @@ h1 { color: #58a6ff; font-size: 1.1em; padding: 10px 0 5px; }
       </div>
     </div>
     <div class="param-group">
-      <label>Bot-Right X (%) <span class="val" id="v_persp_bot_right_pct">95</span></label>
+      <label>Bot-Right X (%) <span class="val" id="v_persp_bot_right_pct">100</span></label>
       <div class="slider-row">
-        <input type="range" id="persp_bot_right_pct" min="60" max="100" step="1" value="95"
+        <input type="range" id="persp_bot_right_pct" min="60" max="100" step="1" value="100"
                oninput="updateParam(this, 'persp_bot_right_pct', 'int')">
-        <input type="number" id="n_persp_bot_right_pct" min="60" max="100" step="1" value="95"
+        <input type="number" id="n_persp_bot_right_pct" min="60" max="100" step="1" value="100"
                onchange="syncParam('persp_bot_right_pct', this.value, 'int')">
       </div>
     </div>
@@ -524,9 +525,9 @@ class WebVideoNode(Node):
             'ransac_min_points': 30, 'ransac_min_inliers': 15,
             'poly_search_min': 30, 'nwindows': 9, 'smooth_alpha': 0.6,
             'lane_width_px': 90,
-            'persp_top_left_pct': 22, 'persp_top_right_pct': 78,
+            'persp_top_left_pct': 22, 'persp_top_right_pct': 84,
             'persp_top_y_pct': 80,
-            'persp_bot_left_pct': 5, 'persp_bot_right_pct': 95,
+            'persp_bot_left_pct': 5, 'persp_bot_right_pct': 100,
             'persp_bot_y_pct': 95,
             # New params
             'max_curvature_radius': 80.0,
@@ -536,6 +537,10 @@ class WebVideoNode(Node):
             'max_inertial_frames': 90,
             'inertial_straighten_rate': 0.02,
         }
+        # ROS2 service client (no subprocess)
+        self._param_client = self.create_client(
+            SetParameters, '/line_detection/set_parameters')
+        self._lock = threading.Lock()
         # Load saved config after 3 seconds
         self.create_timer(3.0, self._load_saved_config_once)
         self._config_loaded = False
@@ -576,7 +581,7 @@ class WebVideoNode(Node):
             self.get_logger().error(f'cv_bridge error: {e}')
 
     def set_remote_param(self, name, value, ptype='int'):
-        """Set a parameter on the line_detection node via ros2 CLI."""
+        """Set a parameter on line_detection via native ROS2 service."""
         allowed = {
             'clahe_clip', 'adaptive_block', 'adaptive_c', 'sliding_margin',
             'sliding_minpix', 'ransac_min_points', 'ransac_min_inliers',
@@ -584,7 +589,6 @@ class WebVideoNode(Node):
             'lane_width_px', 'persp_top_left_pct', 'persp_top_right_pct',
             'persp_top_y_pct', 'persp_bot_left_pct', 'persp_bot_right_pct',
             'persp_bot_y_pct',
-            # New params
             'max_curvature_radius', 'use_color_filter', 'sat_max_white',
             'recovery_blend_frames', 'max_inertial_frames',
             'inertial_straighten_rate', 'save_lane_width',
@@ -592,24 +596,38 @@ class WebVideoNode(Node):
         if name not in allowed:
             return False, f'Unknown param: {name}'
         try:
-            val_str = str(value)
-            ros2_bin = shutil.which('ros2') or '/opt/ros/humble/bin/ros2'
-            env = os.environ.copy()
-            if '/opt/ros/humble/bin' not in env.get('PATH', ''):
-                env['PATH'] = '/opt/ros/humble/bin:' + env.get('PATH', '')
-            result = subprocess.run(
-                [ros2_bin, 'param', 'set', '/line_detection', name, val_str],
-                capture_output=True, text=True, timeout=5.0, env=env)
-            ok = result.returncode == 0
-            msg = result.stdout.strip() if ok else result.stderr.strip()
-            if ok:
-                self.get_logger().info(f'param OK: {name} = {val_str}')
-                self._param_cache[name] = value
+            p = RosParameter()
+            p.name = name
+            pv = ParameterValue()
+            if ptype == 'bool':
+                pv.type = ParameterType.PARAMETER_BOOL
+                pv.bool_value = str(value).lower() == 'true'
+            elif ptype == 'double':
+                pv.type = ParameterType.PARAMETER_DOUBLE
+                pv.double_value = float(value)
             else:
-                self.get_logger().warn(f'param FAIL: {name} -> {msg}')
-            return ok, msg
-        except subprocess.TimeoutExpired:
-            return False, 'Command timed out'
+                pv.type = ParameterType.PARAMETER_INTEGER
+                pv.integer_value = int(value)
+            p.value = pv
+
+            with self._lock:
+                if not self._param_client.wait_for_service(timeout_sec=1.0):
+                    return False, 'service not available'
+                req = SetParameters.Request()
+                req.parameters = [p]
+                future = self._param_client.call_async(req)
+                start = self.get_clock().now()
+                while not future.done():
+                    rclpy.spin_once(self, timeout_sec=0.05)
+                    elapsed = (self.get_clock().now() - start).nanoseconds / 1e9
+                    if elapsed > 2.0:
+                        return False, 'timeout'
+                result = future.result()
+                if result and result.results and result.results[0].successful:
+                    self.get_logger().info(f'param OK: {name} = {value}')
+                    self._param_cache[name] = value
+                    return True, 'ok'
+                return False, 'rejected'
         except Exception as e:
             self.get_logger().error(f'set_remote_param error: {e}')
             return False, str(e)

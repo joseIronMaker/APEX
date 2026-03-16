@@ -178,10 +178,10 @@ public:
         this->declare_parameter("smooth_alpha", 0.6);
         this->declare_parameter("lane_width_px", 90);
         this->declare_parameter("persp_top_left_pct", 22);
-        this->declare_parameter("persp_top_right_pct", 78);
+        this->declare_parameter("persp_top_right_pct", 84);
         this->declare_parameter("persp_top_y_pct", 80);
         this->declare_parameter("persp_bot_left_pct", 5);
-        this->declare_parameter("persp_bot_right_pct", 95);
+        this->declare_parameter("persp_bot_right_pct", 100);
         this->declare_parameter("persp_bot_y_pct", 95);
 
         // --- New tunable parameters ---
@@ -1485,7 +1485,7 @@ public:
         // Clear points and set center
         right_points.clear();
         left_points.clear();
-        center_cam = (img.cols / 2) - 5;
+        center_cam = img.cols / 2;
 
         // Choose smoothed or last polynomials
         float* draw_left  = has_smooth_left_  ? polyleft_smooth  : polyleft_last;

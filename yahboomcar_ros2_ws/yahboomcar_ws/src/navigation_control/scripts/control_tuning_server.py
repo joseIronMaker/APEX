@@ -3,14 +3,16 @@
 Control parameter tuning web UI for APEX Master v2.
 Port 8082. 6 sliders + START/STOP.
 Saves/loads from ~/.config/apex/control_params.json
+
+Uses native ROS2 SetParameters service (no subprocess).
 """
 
 import rclpy
 from rclpy.node import Node
+from rcl_interfaces.srv import SetParameters
+from rcl_interfaces.msg import Parameter, ParameterValue, ParameterType
 import json
 import os
-import shutil
-import subprocess
 import threading
 import socket
 from http.server import HTTPServer, BaseHTTPRequestHandler
@@ -311,44 +313,85 @@ class ControlTuningNode(Node):
             except Exception as e:
                 self.get_logger().error(f'Error loading config: {e}')
 
+        # ROS2 service client for setting parameters (no subprocess!)
+        self._param_client = self.create_client(
+            SetParameters, '/master_control/set_parameters')
+        self._lock = threading.Lock()
+
         self.create_timer(3.0, self._apply_saved_config_once)
         self._config_applied = False
-        self.get_logger().info('Control tuning server v2 on port 8082')
+        self.get_logger().info('Control tuning server v3 on port 8082 (native ROS2)')
 
     def _apply_saved_config_once(self):
-        if self._config_applied: return
+        if self._config_applied:
+            return
         self._config_applied = True
         for name, value in self._param_cache.items():
             ok, msg = self.set_remote_param(name, value)
-            if ok: self.get_logger().info(f'  Restored {name} = {value}')
+            if ok:
+                self.get_logger().info(f'  Restored {name} = {value}')
 
-    def _ros2_param_set(self, node, name, val_str):
-        ros2_bin = shutil.which('ros2') or '/opt/ros/humble/bin/ros2'
-        env = os.environ.copy()
-        if '/opt/ros/humble/bin' not in env.get('PATH', ''):
-            env['PATH'] = '/opt/ros/humble/bin:' + env.get('PATH', '')
-        try:
-            r = subprocess.run([ros2_bin, 'param', 'set', node, name, val_str],
-                              capture_output=True, text=True, timeout=2.0, env=env)
-            return r.returncode == 0, (r.stdout.strip() if r.returncode == 0 else r.stderr.strip())
-        except subprocess.TimeoutExpired:
-            return False, 'timeout'
+    def _make_param(self, name, value):
+        """Create a Parameter message from name and value."""
+        p = Parameter()
+        p.name = name
+        pv = ParameterValue()
+        if isinstance(value, bool):
+            pv.type = ParameterType.PARAMETER_BOOL
+            pv.bool_value = value
+        elif isinstance(value, int):
+            pv.type = ParameterType.PARAMETER_DOUBLE
+            pv.double_value = float(value)
+        else:
+            pv.type = ParameterType.PARAMETER_DOUBLE
+            pv.double_value = float(value)
+        p.value = pv
+        return p
+
+    def _call_set_params(self, params):
+        """Call SetParameters service synchronously with timeout."""
+        with self._lock:
+            if not self._param_client.wait_for_service(timeout_sec=1.0):
+                return False, 'service not available'
+            req = SetParameters.Request()
+            req.parameters = params
+            future = self._param_client.call_async(req)
+            # Spin until done or timeout
+            start = self.get_clock().now()
+            while not future.done():
+                rclpy.spin_once(self, timeout_sec=0.05)
+                elapsed = (self.get_clock().now() - start).nanoseconds / 1e9
+                if elapsed > 2.0:
+                    return False, 'timeout'
+            result = future.result()
+            if result and result.results:
+                ok = all(r.successful for r in result.results)
+                return ok, 'ok' if ok else 'rejected'
+            return False, 'no result'
 
     def set_remote_param(self, name, value):
         if name not in set(self.PARAM_NAMES):
             return False, f'Unknown: {name}'
         try:
-            ok, msg = self._ros2_param_set('/master_control', name, str(value))
-            if ok: self._param_cache[name] = value
+            param = self._make_param(name, value)
+            ok, msg = self._call_set_params([param])
+            if ok:
+                self._param_cache[name] = value
             return ok, msg
         except Exception as e:
             return False, str(e)
 
     def set_nav_enabled(self, enabled):
         try:
-            ok, msg = self._ros2_param_set('/master_control', 'enabled',
-                                           'true' if enabled else 'false')
-            if ok: self.nav_enabled = enabled
+            p = Parameter()
+            p.name = 'enabled'
+            pv = ParameterValue()
+            pv.type = ParameterType.PARAMETER_BOOL
+            pv.bool_value = enabled
+            p.value = pv
+            ok, msg = self._call_set_params([p])
+            if ok:
+                self.nav_enabled = enabled
             return ok, msg
         except Exception as e:
             return False, str(e)

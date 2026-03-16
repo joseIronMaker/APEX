@@ -106,10 +106,10 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.168 \
 | Parámetro | Valor |
 |-----------|-------|
 | persp_top_left_pct | 22 |
-| persp_top_right_pct | 78 |
+| persp_top_right_pct | 84 |
 | persp_top_y_pct | 80 |
 | persp_bot_left_pct | 5 |
-| persp_bot_right_pct | 95 |
+| persp_bot_right_pct | 100 |
 | persp_bot_y_pct | 95 |
 
 ### Detección (Threshold/RANSAC)
