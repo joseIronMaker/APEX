@@ -122,11 +122,11 @@ h1 { color: #58a6ff; font-size: 1.3em; padding: 18px 0 10px; }
   <div class="section-label">Speed</div>
 
   <div class="param-group">
-    <label>Max Speed (m/s) <span class="val" id="v_max_speed">0.12</span></label>
+    <label>Max Speed (m/s) <span class="val" id="v_max_speed">0.22</span></label>
     <div class="slider-row">
-      <input type="range" id="max_speed" min="0.05" max="0.5" step="0.01" value="0.12"
+      <input type="range" id="max_speed" min="0.05" max="0.5" step="0.01" value="0.22"
              oninput="updateParam(this,'max_speed')">
-      <input type="number" id="n_max_speed" min="0.05" max="0.5" step="0.01" value="0.12"
+      <input type="number" id="n_max_speed" min="0.05" max="0.5" step="0.01" value="0.22"
              onchange="syncParam('max_speed',this.value)">
     </div>
   </div>
@@ -300,7 +300,7 @@ class ControlTuningNode(Node):
         self.nav_enabled = False
         self._param_cache = {
             'kp_cte': 0.85, 'kp_heading': 0.60, 'kff': 0.00,
-            'max_speed': 0.12, 'kv_curve': 0.85, 'max_angular': 1.00,
+            'max_speed': 0.22, 'kv_curve': 0.85, 'max_angular': 1.00,
         }
         if os.path.exists(CONFIG_FILE):
             try:
