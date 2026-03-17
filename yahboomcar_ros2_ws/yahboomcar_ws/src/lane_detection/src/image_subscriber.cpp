@@ -140,6 +140,7 @@ private:
     int persp_bot_left_pct_;
     int persp_bot_right_pct_;
     int persp_bot_y_pct_;
+    int center_offset_px_;
     // New tunable params
     double max_curvature_radius_;
     int use_color_filter_;
@@ -176,15 +177,16 @@ public:
         this->declare_parameter("poly_search_min", 15);
         this->declare_parameter("nwindows", 9);
         this->declare_parameter("smooth_alpha", 0.6);
-        this->declare_parameter("lane_width_px", 45);
-        this->declare_parameter("persp_top_left_pct", 22);
+        this->declare_parameter("lane_width_px", 235);
+        this->declare_parameter("persp_top_left_pct", 16);
         this->declare_parameter("persp_top_right_pct", 84);
         this->declare_parameter("persp_top_y_pct", 80);
-        this->declare_parameter("persp_bot_left_pct", 5);
+        this->declare_parameter("persp_bot_left_pct", 0);
         this->declare_parameter("persp_bot_right_pct", 100);
         this->declare_parameter("persp_bot_y_pct", 95);
 
         // --- New tunable parameters ---
+        this->declare_parameter("center_offset_px", 22);
         this->declare_parameter("max_curvature_radius", 80.0);
         this->declare_parameter("use_color_filter", 1);
         this->declare_parameter("sat_max_white", 60);
@@ -277,6 +279,7 @@ public:
         persp_bot_left_pct_ = this->get_parameter("persp_bot_left_pct").as_int();
         persp_bot_right_pct_ = this->get_parameter("persp_bot_right_pct").as_int();
         persp_bot_y_pct_ = this->get_parameter("persp_bot_y_pct").as_int();
+        center_offset_px_ = this->get_parameter("center_offset_px").as_int();
         // New params
         max_curvature_radius_ = this->get_parameter("max_curvature_radius").as_double();
         use_color_filter_ = this->get_parameter("use_color_filter").as_int();
@@ -333,6 +336,8 @@ public:
                 persp_bot_right_pct_ = p.as_int();
             } else if (p.get_name() == "persp_bot_y_pct") {
                 persp_bot_y_pct_ = p.as_int();
+            } else if (p.get_name() == "center_offset_px") {
+                center_offset_px_ = p.as_int();
             } else if (p.get_name() == "max_curvature_radius") {
                 max_curvature_radius_ = p.as_double();
             } else if (p.get_name() == "use_color_filter") {
@@ -502,6 +507,22 @@ public:
             rectangle(birdeye_bgr, r, Scalar(255, 255, 255), 1);
         }
         addWeighted(birdeye_bgr, 1.0, lane_mask, 0.8, 0, birdeye_bgr);
+        // Draw lane_width_px ruler at bottom of bird-eye
+        {
+            int cx = birdeye_bgr.cols / 2;
+            int half_w = lane_width_px_ / 2;
+            int ry = birdeye_bgr.rows - 10;
+            line(birdeye_bgr, Point(cx - half_w, ry), Point(cx + half_w, ry),
+                 Scalar(0, 255, 255), 2);
+            line(birdeye_bgr, Point(cx - half_w, ry - 5), Point(cx - half_w, ry + 5),
+                 Scalar(0, 255, 255), 2);
+            line(birdeye_bgr, Point(cx + half_w, ry - 5), Point(cx + half_w, ry + 5),
+                 Scalar(0, 255, 255), 2);
+            char wb[32];
+            snprintf(wb, sizeof(wb), "%dpx", lane_width_px_);
+            putText(birdeye_bgr, wb, Point(cx - 15, ry - 8),
+                    FONT_HERSHEY_SIMPLEX, 0.4, Scalar(0, 255, 255), 1);
+        }
         Mat birdeye_panel;
         cv::resize(birdeye_bgr, birdeye_panel, Size(out_w, out_h), 0, 0, INTER_NEAREST);
         putText(birdeye_panel, "BIRD-EYE THRESHOLD", Point(8, 24),
@@ -1514,7 +1535,7 @@ public:
         // Clear points and set center
         right_points.clear();
         left_points.clear();
-        center_cam = img.cols / 2;
+        center_cam = img.cols / 2 + center_offset_px_;
 
         // Choose smoothed or last polynomials
         float* draw_left  = has_smooth_left_  ? polyleft_smooth  : polyleft_last;

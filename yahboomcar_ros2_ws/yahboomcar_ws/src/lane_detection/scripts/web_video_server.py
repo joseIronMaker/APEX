@@ -209,14 +209,24 @@ h1 { color: #58a6ff; font-size: 1.1em; padding: 10px 0 5px; }
 
     <div class="section-label">Geometry (40cm = lane width)</div>
     <div class="param-group">
-      <label>Lane Width (bird-eye px) <span class="val" id="v_lane_width_px">45</span></label>
+      <label>Lane Width (bird-eye px) <span class="val" id="v_lane_width_px">235</span></label>
       <div class="slider-row">
-        <input type="range" id="lane_width_px" min="30" max="200" step="5" value="45"
+        <input type="range" id="lane_width_px" min="30" max="320" step="5" value="235"
                oninput="updateParam(this, 'lane_width_px', 'int')">
-        <input type="number" id="n_lane_width_px" min="30" max="200" step="5" value="45"
+        <input type="number" id="n_lane_width_px" min="30" max="320" step="1" value="235"
                onchange="syncParam('lane_width_px', this.value, 'int')">
       </div>
       <button onclick="calibrateLaneWidth()" style="margin-top:5px;padding:6px 16px;background:#2563eb;color:white;border:none;border-radius:4px;cursor:pointer;width:100%">Calibrar Ancho (ver ambos carriles)</button>
+    </div>
+
+    <div class="param-group">
+      <label>Center Offset (px) <span class="val" id="v_center_offset_px">22</span></label>
+      <div class="slider-row">
+        <input type="range" id="center_offset_px" min="-50" max="50" step="1" value="22"
+               oninput="updateParam(this, 'center_offset_px', 'int')">
+        <input type="number" id="n_center_offset_px" min="-50" max="50" step="1" value="22"
+               onchange="syncParam('center_offset_px', this.value, 'int')">
+      </div>
     </div>
 
     <div class="section-label">Navigation (No-Lines)</div>
@@ -250,11 +260,11 @@ h1 { color: #58a6ff; font-size: 1.1em; padding: 10px 0 5px; }
 
     <div class="section-label">Perspective Trapezoid</div>
     <div class="param-group">
-      <label>Top-Left X (%) <span class="val" id="v_persp_top_left_pct">22</span></label>
+      <label>Top-Left X (%) <span class="val" id="v_persp_top_left_pct">16</span></label>
       <div class="slider-row">
-        <input type="range" id="persp_top_left_pct" min="0" max="50" step="1" value="22"
+        <input type="range" id="persp_top_left_pct" min="0" max="50" step="1" value="16"
                oninput="updateParam(this, 'persp_top_left_pct', 'int')">
-        <input type="number" id="n_persp_top_left_pct" min="0" max="50" step="1" value="22"
+        <input type="number" id="n_persp_top_left_pct" min="0" max="50" step="1" value="16"
                onchange="syncParam('persp_top_left_pct', this.value, 'int')">
       </div>
     </div>
@@ -277,11 +287,11 @@ h1 { color: #58a6ff; font-size: 1.1em; padding: 10px 0 5px; }
       </div>
     </div>
     <div class="param-group">
-      <label>Bot-Left X (%) <span class="val" id="v_persp_bot_left_pct">5</span></label>
+      <label>Bot-Left X (%) <span class="val" id="v_persp_bot_left_pct">0</span></label>
       <div class="slider-row">
-        <input type="range" id="persp_bot_left_pct" min="0" max="40" step="1" value="5"
+        <input type="range" id="persp_bot_left_pct" min="0" max="40" step="1" value="0"
                oninput="updateParam(this, 'persp_bot_left_pct', 'int')">
-        <input type="number" id="n_persp_bot_left_pct" min="0" max="40" step="1" value="5"
+        <input type="number" id="n_persp_bot_left_pct" min="0" max="40" step="1" value="0"
                onchange="syncParam('persp_bot_left_pct', this.value, 'int')">
       </div>
     </div>
@@ -305,6 +315,8 @@ h1 { color: #58a6ff; font-size: 1.1em; padding: 10px 0 5px; }
     </div>
 
     <div class="status" id="status"></div>
+    <button class="save-btn" id="restartCamBtn" onclick="restartCamera()"
+            style="background:#da3633; border-color:#f85149; margin-bottom:6px;">Restart Camera</button>
     <button class="save-btn" id="saveBtn" onclick="saveConfig()">Save Configuration</button>
   </div>
 </div>
@@ -412,6 +424,41 @@ function saveConfig() {
     });
 }
 
+function restartCamera() {
+  let btn = document.getElementById('restartCamBtn');
+  let st = document.getElementById('status');
+  btn.textContent = 'Restarting...';
+  btn.style.background = '#6e40c9';
+  btn.disabled = true;
+  st.textContent = '';
+  fetch('/restart_camera', { method: 'POST' })
+    .then(r => r.json())
+    .then(d => {
+      if (d.ok) {
+        btn.textContent = '\\u2713 Camera Restarted';
+        btn.style.background = '#238636';
+        st.textContent = d.message || 'Camera restarted';
+        st.style.color = '#3fb950';
+      } else {
+        btn.textContent = '\\u2717 Failed';
+        btn.style.background = '#da3633';
+        st.textContent = d.message || 'Error';
+        st.style.color = '#f85149';
+      }
+      st.className = 'status show';
+      setTimeout(() => {
+        btn.textContent = 'Restart Camera';
+        btn.style.background = '#da3633';
+        btn.disabled = false;
+      }, 5000);
+    })
+    .catch(e => {
+      btn.textContent = '\\u2717 Error';
+      btn.disabled = false;
+      setTimeout(() => { btn.textContent = 'Restart Camera'; btn.style.background = '#da3633'; }, 3000);
+    });
+}
+
 // On load, fetch current parameter values from the node
 fetch('/get_params')
   .then(r => r.json())
@@ -489,6 +536,40 @@ class MJPEGHandler(BaseHTTPRequestHandler):
                 self.send_header('Content-Type', 'application/json')
                 self.end_headers()
                 self.wfile.write(json.dumps({'ok': False, 'error': str(e)}).encode())
+        elif self.path == '/restart_camera':
+            # Clear frozen frame immediately and run restart in background
+            global latest_frame
+            with frame_lock:
+                latest_frame = None
+            def _restart_camera_bg():
+                import subprocess, time
+                subprocess.run(['killall', '-9', 'ascamera_node', 'camera_app'],
+                               capture_output=True, timeout=5)
+                time.sleep(2)
+                subprocess.run('echo yahboom | sudo -S rmmod uvcvideo',
+                               shell=True, capture_output=True, timeout=5)
+                time.sleep(2)
+                subprocess.run('echo yahboom | sudo -S sh -c "echo 0 > /sys/bus/usb/devices/1-2.3.3/authorized"',
+                               shell=True, capture_output=True, timeout=5)
+                time.sleep(2)
+                subprocess.run('echo yahboom | sudo -S sh -c "echo 1 > /sys/bus/usb/devices/1-2.3.3/authorized"',
+                               shell=True, capture_output=True, timeout=5)
+                time.sleep(2)
+                subprocess.run('echo yahboom | sudo -S modprobe uvcvideo',
+                               shell=True, capture_output=True, timeout=5)
+                time.sleep(3)
+                subprocess.Popen(
+                    'source /opt/ros/humble/setup.bash && '
+                    'source /home/jetson/yahboomcar_ros2_ws/software/library_ws/install/setup.bash && '
+                    'source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && '
+                    'ros2 launch yahboomcar_depth camera_app.launch.py',
+                    shell=True, stdout=open('/tmp/camera.log', 'w'),
+                    stderr=subprocess.STDOUT, start_new_session=True)
+            threading.Thread(target=_restart_camera_bg, daemon=True).start()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(json.dumps({'ok': True, 'message': 'Camera restarting (~12s)'}).encode())
         elif self.path == '/save_config':
             try:
                 params = ros_node.get_current_params()
@@ -524,11 +605,12 @@ class WebVideoNode(Node):
             'sliding_margin': 45, 'sliding_minpix': 15,
             'ransac_min_points': 15, 'ransac_min_inliers': 5,
             'poly_search_min': 15, 'nwindows': 9, 'smooth_alpha': 0.6,
-            'lane_width_px': 45,
-            'persp_top_left_pct': 22, 'persp_top_right_pct': 84,
+            'lane_width_px': 235,
+            'persp_top_left_pct': 16, 'persp_top_right_pct': 84,
             'persp_top_y_pct': 80,
-            'persp_bot_left_pct': 5, 'persp_bot_right_pct': 100,
+            'persp_bot_left_pct': 0, 'persp_bot_right_pct': 100,
             'persp_bot_y_pct': 95,
+            'center_offset_px': 22,
             # New params
             'max_curvature_radius': 80.0,
             'use_color_filter': 1,
@@ -586,7 +668,7 @@ class WebVideoNode(Node):
             'clahe_clip', 'adaptive_block', 'adaptive_c', 'sliding_margin',
             'sliding_minpix', 'ransac_min_points', 'ransac_min_inliers',
             'poly_search_min', 'nwindows', 'smooth_alpha',
-            'lane_width_px', 'persp_top_left_pct', 'persp_top_right_pct',
+            'lane_width_px', 'center_offset_px', 'persp_top_left_pct', 'persp_top_right_pct',
             'persp_top_y_pct', 'persp_bot_left_pct', 'persp_bot_right_pct',
             'persp_bot_y_pct',
             'max_curvature_radius', 'use_color_filter', 'sat_max_white',
