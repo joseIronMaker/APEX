@@ -109,8 +109,15 @@ private:
     float last_good_angle_ = 90.0f;
     float last_good_distance_ = 0.0f;
     float angle_rate_ = 0.0f;
+    float angle_rate_smooth_ = 0.0f;
     float prev_angle_ = 90.0f;
     float last_confidence_ = 0.0f;
+
+    // === Inertial control_ref memory ===
+    float last_cte_ = 0.0f;
+    float last_heading_ = 0.0f;
+    float last_curvature_ = 0.0f;
+    int last_center_lines_ = 0;
 
     // === Adaptive lane width (Mejora 5) ===
     float width_ema_ = 0.0f;
@@ -1268,20 +1275,30 @@ public:
     }
 
     void navigate_inertial(Mat &img) {
-        float target = 90.0f;
         float blend = std::min(1.0f,
             frames_no_lines_ * (float)inertial_straighten_rate_);
+
+        // Blend last good control_ref toward zero (straight)
+        float inertial_cte = last_cte_ * (1.0f - blend);
+        float inertial_heading = last_heading_ * (1.0f - blend);
+        float inertial_curvature = last_curvature_ * (1.0f - blend);
+
+        // Publish inertial control_ref so Master continues the curve
+        geometry_msgs::msg::Vector3 ref;
+        ref.x = inertial_cte;
+        ref.y = inertial_heading;
+        ref.z = inertial_curvature;
+        control_ref_pub_->publish(ref);
+
+        // Red line: keep center_lines from draw_lanes_dim (matches green dots)
+        // draw_lanes_dim already set center_lines from last known polynomials
+        distance_center = center_cam - center_lines;
+
+        // Legacy angle (for old interface)
+        float target = 90.0f;
         float inertial_angle = last_good_angle_ * (1.0f - blend)
                              + target * blend;
-
-        // Maintain turning rate briefly if entering no-lines during a curve
-        if (frames_no_lines_ < 15) {
-            inertial_angle += angle_rate_ * (15 - frames_no_lines_);
-        }
-
         angle = (int)std::clamp(inertial_angle, 45.0f, 135.0f);
-        distance_center = 0;
-        center_lines = center_cam;
 
         // Visual indicators
         putText(img, "INERTIAL NAV", Point(10, img.rows - 20),
@@ -1406,6 +1423,11 @@ public:
         float avg_p2 = 0.5f * (dl[2] + dr[2]);
         float curvature = std::clamp(-avg_p2 / 0.003f, -1.0f, 1.0f);
 
+        // Save for inertial fallback
+        last_cte_ = cte;
+        last_heading_ = heading_error;
+        last_curvature_ = curvature;
+
         geometry_msgs::msg::Vector3 ref;
         ref.x = cte;
         ref.y = heading_error;
@@ -1528,8 +1550,9 @@ public:
         if (detected) frames_since_detection_ = 0;
         else frames_since_detection_++;
 
-        // Track angle rate before modifying angle
+        // Track angle rate before modifying angle (smoothed EMA)
         angle_rate_ = (float)angle - prev_angle_;
+        angle_rate_smooth_ = 0.3f * angle_rate_ + 0.7f * angle_rate_smooth_;
         prev_angle_ = (float)angle;
 
         // Clear points and set center
@@ -1563,6 +1586,7 @@ public:
                 // Save as last good
                 last_good_angle_ = (float)angle;
                 last_good_distance_ = (float)distance_center;
+                last_center_lines_ = center_lines;
                 have_valid_polys = true;
                 break;
             }
@@ -1588,6 +1612,7 @@ public:
                                           left_inferred, right_inferred);
                 last_good_angle_ = (float)angle;
                 last_good_distance_ = (float)distance_center;
+                last_center_lines_ = center_lines;
                 have_valid_polys = true;
                 break;
             }
@@ -1621,9 +1646,10 @@ public:
         }
 
         // Publish control reference (Mejora 10)
+        // NO_LINES publishes from navigate_inertial; others from here
         if (have_valid_polys) {
             publish_control_ref(draw_left, draw_right);
-        } else {
+        } else if (lane_state_ != LaneState::NO_LINES) {
             geometry_msgs::msg::Vector3 ref;
             ref.x = 0.0; ref.y = 0.0; ref.z = 0.0;
             control_ref_pub_->publish(ref);
