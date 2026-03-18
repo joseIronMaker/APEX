@@ -113,6 +113,11 @@ private:
     float prev_angle_ = 90.0f;
     float last_confidence_ = 0.0f;
 
+    // === Jump rejection counters ===
+    int jump_reject_left_ = 0;
+    int jump_reject_right_ = 0;
+    static constexpr int JUMP_REJECT_RESET = 10;
+
     // === Inertial control_ref memory ===
     float last_cte_ = 0.0f;
     float last_heading_ = 0.0f;
@@ -1513,15 +1518,24 @@ public:
         }
 
         // Jump rejection: if line base jumps too far from smoothed, reject it
+        // But reset smooth after JUMP_REJECT_RESET consecutive rejections
         float max_jump = PROC_WIDTH * 0.25f;  // max 25% of image width per frame
         if (find_line_left && has_smooth_left_) {
             float y = (float)(img.rows - 1);
             float new_x = polyleft[0] + polyleft[1]*y + polyleft[2]*y*y;
             float old_x = polyleft_smooth[0] + polyleft_smooth[1]*y + polyleft_smooth[2]*y*y;
             if (std::abs(new_x - old_x) > max_jump) {
-                RCLCPP_INFO(this->get_logger(),
-                    "JUMP reject LEFT: %.0f -> %.0f (jump=%.0f)", old_x, new_x, std::abs(new_x-old_x));
-                find_line_left = false;
+                jump_reject_left_++;
+                if (jump_reject_left_ >= JUMP_REJECT_RESET) {
+                    RCLCPP_INFO(this->get_logger(),
+                        "JUMP reset LEFT smooth after %d rejects", jump_reject_left_);
+                    has_smooth_left_ = false;
+                    jump_reject_left_ = 0;
+                } else {
+                    find_line_left = false;
+                }
+            } else {
+                jump_reject_left_ = 0;
             }
         }
         if (find_line_right && has_smooth_right_) {
@@ -1529,9 +1543,17 @@ public:
             float new_x = polyright[0] + polyright[1]*y + polyright[2]*y*y;
             float old_x = polyright_smooth[0] + polyright_smooth[1]*y + polyright_smooth[2]*y*y;
             if (std::abs(new_x - old_x) > max_jump) {
-                RCLCPP_INFO(this->get_logger(),
-                    "JUMP reject RIGHT: %.0f -> %.0f (jump=%.0f)", old_x, new_x, std::abs(new_x-old_x));
-                find_line_right = false;
+                jump_reject_right_++;
+                if (jump_reject_right_ >= JUMP_REJECT_RESET) {
+                    RCLCPP_INFO(this->get_logger(),
+                        "JUMP reset RIGHT smooth after %d rejects", jump_reject_right_);
+                    has_smooth_right_ = false;
+                    jump_reject_right_ = 0;
+                } else {
+                    find_line_right = false;
+                }
+            } else {
+                jump_reject_right_ = 0;
             }
         }
 

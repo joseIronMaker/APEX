@@ -65,7 +65,7 @@ public:
         // Main gains
         this->declare_parameter("kp_cte", 0.85);
         this->declare_parameter("kp_heading", 0.6);
-        this->declare_parameter("kff", 0.0);
+        this->declare_parameter("kff", 0.2);
         this->declare_parameter("max_speed", 0.22);
 
         // Secondary

@@ -69,7 +69,7 @@ def generate_launch_description():
             parameters=[{
                 'kp_cte': 0.85,
                 'kp_heading': 0.6,
-                'kff': 0.0,
+                'kff': 0.2,
                 'max_speed': 0.22,
                 'kv_curve': 0.85,
                 'max_angular': 1.0,
