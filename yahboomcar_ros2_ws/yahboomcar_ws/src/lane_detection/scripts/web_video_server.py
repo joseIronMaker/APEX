@@ -141,20 +141,20 @@ h1 { color: #58a6ff; font-size: 1.1em; padding: 10px 0 5px; }
 
     <div class="section-label">Regression</div>
     <div class="param-group">
-      <label>RANSAC Min Points <span class="val" id="v_ransac_min_points">15</span></label>
+      <label>RANSAC Min Points <span class="val" id="v_ransac_min_points">30</span></label>
       <div class="slider-row">
-        <input type="range" id="ransac_min_points" min="5" max="100" step="5" value="15"
+        <input type="range" id="ransac_min_points" min="5" max="100" step="5" value="30"
                oninput="updateParam(this, 'ransac_min_points', 'int')">
-        <input type="number" id="n_ransac_min_points" min="5" max="100" step="1" value="15"
+        <input type="number" id="n_ransac_min_points" min="5" max="100" step="1" value="30"
                onchange="syncParam('ransac_min_points', this.value, 'int')">
       </div>
     </div>
     <div class="param-group">
-      <label>RANSAC Min Inliers <span class="val" id="v_ransac_min_inliers">5</span></label>
+      <label>RANSAC Min Inliers <span class="val" id="v_ransac_min_inliers">12</span></label>
       <div class="slider-row">
-        <input type="range" id="ransac_min_inliers" min="3" max="50" step="1" value="5"
+        <input type="range" id="ransac_min_inliers" min="3" max="50" step="1" value="12"
                oninput="updateParam(this, 'ransac_min_inliers', 'int')">
-        <input type="number" id="n_ransac_min_inliers" min="3" max="50" step="1" value="5"
+        <input type="number" id="n_ransac_min_inliers" min="3" max="50" step="1" value="12"
                onchange="syncParam('ransac_min_inliers', this.value, 'int')">
       </div>
     </div>
@@ -614,7 +614,7 @@ class WebVideoNode(Node):
         self._param_cache = {
             'clahe_clip': 3.0, 'adaptive_block': 51, 'adaptive_c': -35,
             'sliding_margin': 45, 'sliding_minpix': 15,
-            'ransac_min_points': 15, 'ransac_min_inliers': 5,
+            'ransac_min_points': 30, 'ransac_min_inliers': 12,
             'poly_search_min': 15, 'nwindows': 9, 'smooth_alpha': 0.6,
             'lane_width_px': 235,
             'persp_top_left_pct': 16, 'persp_top_right_pct': 84,

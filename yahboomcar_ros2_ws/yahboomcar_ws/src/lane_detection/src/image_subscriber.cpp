@@ -184,8 +184,8 @@ public:
         this->declare_parameter("clahe_clip", 3.0);
         this->declare_parameter("sliding_margin", 45);
         this->declare_parameter("sliding_minpix", 15);
-        this->declare_parameter("ransac_min_points", 15);
-        this->declare_parameter("ransac_min_inliers", 5);
+        this->declare_parameter("ransac_min_points", 30);
+        this->declare_parameter("ransac_min_inliers", 12);
         this->declare_parameter("poly_search_min", 15);
         this->declare_parameter("nwindows", 9);
         this->declare_parameter("smooth_alpha", 0.6);
@@ -987,20 +987,11 @@ public:
     // ============================================================
     bool regression_left() {
         int npts = (int)left_points.size();
-        if (npts < 2) {
+        if (npts < ransac_min_points_) {
             left_inlier_ratio_ = 0.0f;
             return false;
         }
-        bool ok = false;
-        if (npts >= ransac_min_points_) {
-            ok = polyfit_ransac(left_points, polyleft, 150, 12.0, &left_inlier_ratio_);
-        }
-        if (!ok) {
-            ok = linear_fit(left_points, polyleft);
-            if (ok) {
-                left_inlier_ratio_ = 0.4f;
-            }
-        }
+        bool ok = polyfit_ransac(left_points, polyleft, 150, 12.0, &left_inlier_ratio_);
         if (ok) {
             // Sanity check: bottom of image
             float bot_col = polyleft[0] + polyleft[1] * (PROC_HEIGHT - 1) +
@@ -1019,20 +1010,11 @@ public:
 
     bool regression_right() {
         int npts = (int)right_points.size();
-        if (npts < 2) {
+        if (npts < ransac_min_points_) {
             right_inlier_ratio_ = 0.0f;
             return false;
         }
-        bool ok = false;
-        if (npts >= ransac_min_points_) {
-            ok = polyfit_ransac(right_points, polyright, 150, 12.0, &right_inlier_ratio_);
-        }
-        if (!ok) {
-            ok = linear_fit(right_points, polyright);
-            if (ok) {
-                right_inlier_ratio_ = 0.4f;
-            }
-        }
+        bool ok = polyfit_ransac(right_points, polyright, 150, 12.0, &right_inlier_ratio_);
         if (ok) {
             float bot_col = polyright[0] + polyright[1] * (PROC_HEIGHT - 1) +
                            polyright[2] * (PROC_HEIGHT - 1) * (PROC_HEIGHT - 1);
