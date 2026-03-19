@@ -20,7 +20,9 @@ install(TARGETS master
 install(DIRECTORY launch/
   DESTINATION share/${PROJECT_NAME}/launch)
 
-install(PROGRAMS scripts/control_tuning_server.py
+install(PROGRAMS
+  scripts/control_tuning_server.py
+  scripts/camera_watchdog.py
   DESTINATION share/${PROJECT_NAME}/scripts)
 
 ament_package()

@@ -17,9 +17,9 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.168 \
 ### Paso 2: Reset USB + recargar driver de cámara
 ```bash
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.168 \
-  "echo 'yahboom' | sudo -S rmmod uvcvideo 2>/dev/null; sleep 2; echo 'yahboom' | sudo -S sh -c 'echo 0 > /sys/bus/usb/devices/1-2.3.3/authorized' 2>/dev/null; sleep 2; echo 'yahboom' | sudo -S sh -c 'echo 1 > /sys/bus/usb/devices/1-2.3.3/authorized' 2>/dev/null; sleep 2; echo 'yahboom' | sudo -S modprobe uvcvideo; sleep 3; echo 'Driver recargado'"
+  "echo 'yahboom' | sudo -S rmmod uvcvideo 2>/dev/null; sleep 1; echo 'yahboom' | sudo -S sh -c 'echo 0 > /sys/bus/usb/devices/1-2.3.3/authorized' 2>/dev/null; sleep 3; echo 'yahboom' | sudo -S sh -c 'echo 1 > /sys/bus/usb/devices/1-2.3.3/authorized' 2>/dev/null; sleep 3; echo 'Driver recargado'"
 ```
-> **Importante**: El reset USB por sysfs (echo 0/1 > authorized) es necesario porque rmmod/modprobe solo no siempre libera el dispositivo.
+> **Importante**: NO hacer `modprobe uvcvideo` después del reset. El SDK de la cámara (ascamera) usa su propio libuvc; si el módulo del kernel `uvcvideo` está cargado, bloquea el acceso con error "Access denied". Solo se hace `rmmod` para liberar el dispositivo.
 
 ### Paso 3: Lanzar cámara de profundidad
 ```bash
@@ -129,16 +129,28 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.168 \
 
 ## Troubleshooting
 
-### La cámara no envía imagen
-1. Matar procesos de cámara (Paso 1)
+### La cámara se colgó / no envía imagen
+**IMPORTANTE**: Al reiniciar la cámara, SIEMPRE relanzar también la navegación (Paso 5). `line_detection` pierde la suscripción al topic de imagen cuando la cámara se reinicia, y el controlador deja de actuar aunque `enabled=true`.
+
+Procedimiento correcto:
+1. Matar **todo** — cámara Y navegación (Paso 1)
 2. Reset USB + recargar driver (Paso 2) — incluir el reset sysfs
-3. Relanzar desde Paso 3
+3. Relanzar desde Paso 3 (cámara → verificar → navegación → verificar → activar)
 4. Si sigue fallando: desconectar y reconectar USB de la cámara físicamente
 
 ### El robot no se mueve
 - Verificar que `/driver_node` esté en `ros2 node list`
 - Verificar que `enabled=true`: `ros2 param get /master_control enabled`
 - Verificar `cmd_vel`: `ros2 topic echo /cmd_vel --once`
+- Si `enabled=true` pero no hay `cmd_vel`: probablemente `line_detection` perdió la suscripción — relanzar todo desde Paso 1
+- Si `cmd_vel` tiene valores pero `vel_raw` muestra `x=0.0`: el driver del chasis está trabado. Reiniciar:
+```bash
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.168 \
+  "pkill -9 -f '[A]ckman_driver' || true; pkill -9 -f '[j]oy_ctrl' || true; pkill -9 -f '[j]oy_node' || true"
+# Esperar 3s y relanzar (no se relanza solo):
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.168 \
+  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 launch yahboomcar_ctrl yahboomcar_joy_launch.py' > /tmp/driver.log 2>&1 &"
+```
 
 ### Nodos duplicados en ros2 node list
 - Reiniciar el daemon: `ros2 daemon stop && ros2 daemon start`

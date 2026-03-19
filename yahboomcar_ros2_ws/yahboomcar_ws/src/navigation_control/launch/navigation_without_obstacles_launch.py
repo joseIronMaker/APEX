@@ -32,6 +32,7 @@ def generate_launch_description():
     ctrl_pkg_dir = get_package_share_directory('navigation_control')
     web_server_script = os.path.join(lane_pkg_dir, 'scripts', 'web_video_server.py')
     control_tuning_script = os.path.join(ctrl_pkg_dir, 'scripts', 'control_tuning_server.py')
+    camera_watchdog_script = os.path.join(ctrl_pkg_dir, 'scripts', 'camera_watchdog.py')
 
     return LaunchDescription([
         DeclareLaunchArgument(
@@ -81,5 +82,10 @@ def generate_launch_description():
         ExecuteProcess(
             cmd=['python3', control_tuning_script],
             condition=IfCondition(enable_web_view),
+            output='screen'),
+
+        # --- Watchdog: auto-restart camera if it stops publishing ---
+        ExecuteProcess(
+            cmd=['python3', camera_watchdog_script],
             output='screen'),
     ])

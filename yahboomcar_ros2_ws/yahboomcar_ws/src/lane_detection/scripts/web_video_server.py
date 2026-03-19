@@ -24,6 +24,7 @@ CONFIG_FILE = os.path.expanduser('~/.config/apex/lane_detection_params.json')
 
 bridge = CvBridge()
 latest_frame = None
+frame_id = 0
 frame_lock = threading.Lock()
 ros_node = None  # Global ref so HTTP handler can access it
 
@@ -489,21 +490,31 @@ class MJPEGHandler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header('Content-Type',
                              'multipart/x-mixed-replace; boundary=frame')
+            self.send_header('Cache-Control', 'no-cache')
             self.end_headers()
+            self.connection.settimeout(5.0)
             try:
+                import time
+                last_sent_id = -1
                 while True:
                     with frame_lock:
                         frame = latest_frame
-                    if frame is None:
-                        import time; time.sleep(0.03)
+                        fid = frame_id
+                    if frame is None or fid == last_sent_id:
+                        time.sleep(0.03)
                         continue
+                    last_sent_id = fid
                     _, jpeg = cv2.imencode('.jpg', frame,
                                            [cv2.IMWRITE_JPEG_QUALITY, 70])
+                    data = jpeg.tobytes()
                     self.wfile.write(b'--frame\r\n')
-                    self.wfile.write(b'Content-Type: image/jpeg\r\n\r\n')
-                    self.wfile.write(jpeg.tobytes())
+                    self.wfile.write(b'Content-Type: image/jpeg\r\n')
+                    self.wfile.write(('Content-Length: %d\r\n\r\n' % len(data)).encode())
+                    self.wfile.write(data)
                     self.wfile.write(b'\r\n')
-            except (BrokenPipeError, ConnectionResetError):
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, socket.timeout,
+                    OSError):
                 pass
 
         elif self.path == '/get_params':
@@ -654,11 +665,12 @@ class WebVideoNode(Node):
             self.get_logger().error(f'Error loading saved config: {e}')
 
     def image_cb(self, msg):
-        global latest_frame
+        global latest_frame, frame_id
         try:
             cv_image = bridge.imgmsg_to_cv2(msg, 'bgr8')
             with frame_lock:
                 latest_frame = cv_image
+                frame_id += 1
         except Exception as e:
             self.get_logger().error(f'cv_bridge error: {e}')
 
