@@ -10,9 +10,12 @@ find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
+find_package(std_msgs REQUIRED)
 find_package(pcl_conversions REQUIRED)
 find_package(PCL REQUIRED)
 find_package(OpenCV REQUIRED)
+find_package(cv_bridge REQUIRED)
+find_package(image_transport REQUIRED)
 
 include_directories(${PCL_INCLUDE_DIRS})
 link_directories(${PCL_LIBRARY_DIRS})
@@ -32,14 +35,17 @@ ament_target_dependencies(object_detection
 target_link_libraries(object_detection
   ${PCL_LIBRARIES}
   ${OpenCV_LIBS}
-) 
+)
 
 add_executable(object_detection_pcl src/object_detection_pcl.cpp)
 ament_target_dependencies(object_detection_pcl
   rclcpp
   sensor_msgs
   geometry_msgs
+  std_msgs
   pcl_conversions
+  cv_bridge
+  image_transport
 )
 target_link_libraries(object_detection_pcl
   ${PCL_LIBRARIES}
@@ -51,5 +57,11 @@ install(TARGETS
   object_detection_pcl
   DESTINATION lib/${PROJECT_NAME}
 )
+
+install(DIRECTORY launch/
+  DESTINATION share/${PROJECT_NAME}/launch)
+
+install(PROGRAMS scripts/web_video_server.py
+  DESTINATION share/${PROJECT_NAME}/scripts)
 
 ament_package()
