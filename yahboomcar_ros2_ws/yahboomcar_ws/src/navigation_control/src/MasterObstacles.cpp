@@ -91,6 +91,7 @@ private:
     float tracked_angle_ = 180.0f;
     int left_clear_count_ = 0;
     std::chrono::steady_clock::time_point state_entry_time_;
+    double obstacle_passed_time_ = -1.0;  // time (in state) when obstacle was detected as passed
 
     // === Obstacle avoidance params ===
     double slow_dist_;
@@ -99,6 +100,7 @@ private:
     double min_pass_time_;
     double lane_change_time_;   // seconds of open-loop steering per lane change
     double lane_change_steer_;  // angular vel during open-loop (rad/s, positive=left)
+    double post_pass_delay_;    // seconds to keep driving after detecting obstacle passed
 
 public:
     MasterObstacles() : Node("master_control") {
@@ -118,6 +120,7 @@ public:
         this->declare_parameter("min_pass_time", 7.0);
         this->declare_parameter("lane_change_time", 3.0);
         this->declare_parameter("lane_change_steer", 0.4);
+        this->declare_parameter("post_pass_delay", 3.0);
 
         load_params();
 
@@ -189,6 +192,7 @@ private:
         min_pass_time_ = this->get_parameter("min_pass_time").as_double();
         lane_change_time_ = this->get_parameter("lane_change_time").as_double();
         lane_change_steer_ = this->get_parameter("lane_change_steer").as_double();
+        post_pass_delay_ = this->get_parameter("post_pass_delay").as_double();
     }
 
     rcl_interfaces::msg::SetParametersResult on_param_change(
@@ -216,6 +220,7 @@ private:
             else if (name == "min_pass_time") min_pass_time_ = p.as_double();
             else if (name == "lane_change_time") lane_change_time_ = p.as_double();
             else if (name == "lane_change_steer") lane_change_steer_ = p.as_double();
+            else if (name == "post_pass_delay") post_pass_delay_ = p.as_double();
 
             RCLCPP_INFO(this->get_logger(), "Param '%s' = %s",
                         name.c_str(), p.value_to_string().c_str());
@@ -245,6 +250,7 @@ private:
 
         if (new_state == DriveState::PASSING) {
             tracked_angle_ = nearest_front_angle_;
+            obstacle_passed_time_ = -1.0;
             RCLCPP_INFO(this->get_logger(), "Tracking obstacle at %.1f deg", tracked_angle_);
         }
         if (new_state == DriveState::LANE_DRIVING) {
@@ -330,14 +336,24 @@ private:
                         change_state(DriveState::STOPPED);
                         break;
                     }
-                    // Obstacle passed: tracked angle moved to RIGHT zone
-                    if (tracked_angle_ >= 70.0f && tracked_angle_ <= 110.0f) {
-                        RCLCPP_INFO(this->get_logger(), "Obstacle passed (trk=%.0f), returning", tracked_angle_);
+                    // Detect obstacle passed: by angle (70-120°) OR right side clear
+                    bool angle_passed = (tracked_angle_ >= 70.0f && tracked_angle_ <= 120.0f);
+                    bool right_clear = (right_dist_ > clear_dist_);
+                    if ((angle_passed || right_clear) && obstacle_passed_time_ < 0.0) {
+                        obstacle_passed_time_ = t;
+                        RCLCPP_INFO(this->get_logger(),
+                            "Obstacle detected as passed (trk=%.0f, R=%.2f), driving %.1fs more",
+                            tracked_angle_, right_dist_, post_pass_delay_);
+                    }
+                    // After delay: actually return
+                    if (obstacle_passed_time_ > 0.0 && (t - obstacle_passed_time_) >= post_pass_delay_) {
+                        RCLCPP_INFO(this->get_logger(),
+                            "Post-pass delay done (%.1fs), returning", post_pass_delay_);
                         change_state(DriveState::RETURNING);
                     }
                 }
             }
-            if (t > 10.0) {
+            if (t > 15.0) {
                 RCLCPP_WARN(this->get_logger(), "PASSING timeout, forcing RETURNING");
                 change_state(DriveState::RETURNING);
             }
@@ -385,13 +401,13 @@ private:
             float diff = std::abs(angle - tracked_angle_);
             if (diff > 180.0f) diff = 360.0f - diff;
 
-            if (diff < 40.0f && diff < best_angle_diff) {
+            if (diff < 70.0f && diff < best_angle_diff) {
                 best_angle_diff = diff;
                 best_angle = angle;
             }
         }
 
-        if (best_angle_diff < 40.0f) {
+        if (best_angle_diff < 70.0f) {
             tracked_angle_ = best_angle;
         }
     }

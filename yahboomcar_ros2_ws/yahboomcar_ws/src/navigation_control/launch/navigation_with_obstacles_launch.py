@@ -84,6 +84,7 @@ def generate_launch_description():
                 'min_pass_time': 7.0,
                 'lane_change_time': 3.0,
                 'lane_change_steer': 0.4,
+                'post_pass_delay': 3.0,
             }],
             output='screen'),
 
