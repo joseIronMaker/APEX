@@ -3,6 +3,8 @@
 #include <sensor_msgs/msg/point_cloud2.hpp>
 #include <sensor_msgs/msg/image.hpp>
 #include <geometry_msgs/msg/point.hpp>
+#include <geometry_msgs/msg/vector3.hpp>
+#include <std_msgs/msg/float32_multi_array.hpp>
 #include <pcl/point_cloud.h>
 #include <pcl/point_types.h>
 #include <pcl/filters/passthrough.h>
@@ -26,6 +28,8 @@ private:
     // ROS2 components
     rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr scan_sub_;
     rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr cloud_pub_;
+    rclcpp::Publisher<geometry_msgs::msg::Vector3>::SharedPtr obstacle_summary_pub_;
+    rclcpp::Publisher<std_msgs::msg::Float32MultiArray>::SharedPtr obstacle_zones_pub_;
     image_transport::Publisher debug_image_pub_;
 
     // Parameters (configurable)
@@ -98,6 +102,8 @@ public:
             "/scan", 10, std::bind(&ObjectDetectionPCL::laserCallback, this, std::placeholders::_1));
 
         cloud_pub_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/detected_objects_cloud", 10);
+        obstacle_summary_pub_ = this->create_publisher<geometry_msgs::msg::Vector3>("/obstacle_summary", 10);
+        obstacle_zones_pub_ = this->create_publisher<std_msgs::msg::Float32MultiArray>("/obstacle_zones", 10);
 
         if (enable_web_view_)
         {
@@ -562,15 +568,59 @@ private:
         return cv::Point2f(img_x, img_y);
     }
 
+    // Zone classification: 0=RIGHT(70-150), 1=FRONT(150-210), 2=LEFT(210-290), -1=outside
+    int classifyZone(float angle_deg) const
+    {
+        if (angle_deg >= 150.0f && angle_deg <= 210.0f) return 1; // FRONT
+        if (angle_deg >= 210.0f && angle_deg <= 290.0f) return 2; // LEFT
+        if (angle_deg >= 70.0f  && angle_deg <= 150.0f) return 0; // RIGHT
+        return -1;
+    }
+
     void publishClusterInfo(const std::vector<ClusterInfo>& clusters)
     {
+        // --- /obstacle_summary: min distance per zone ---
+        geometry_msgs::msg::Vector3 summary;
+        summary.x = 999.0; // FRONT min dist
+        summary.y = 999.0; // LEFT min dist
+        summary.z = 999.0; // RIGHT min dist
+
+        // --- /obstacle_zones: full cluster data ---
+        std_msgs::msg::Float32MultiArray zones_msg;
+        // 8 floats per cluster: dist, angle, zone, npts, bbox_min_x, bbox_min_y, bbox_max_x, bbox_max_y
+        zones_msg.data.reserve(clusters.size() * 8);
+
         for (size_t i = 0; i < clusters.size(); ++i)
         {
+            const auto& c = clusters[i];
+            int zone = classifyZone(c.angle_to_robot);
+
+            // Update summary min distances
+            if (zone == 1 && c.distance_to_robot < summary.x) summary.x = c.distance_to_robot;
+            if (zone == 2 && c.distance_to_robot < summary.y) summary.y = c.distance_to_robot;
+            if (zone == 0 && c.distance_to_robot < summary.z) summary.z = c.distance_to_robot;
+
+            // Pack cluster data
+            zones_msg.data.push_back(c.distance_to_robot);
+            zones_msg.data.push_back(c.angle_to_robot);
+            zones_msg.data.push_back(static_cast<float>(zone));
+            zones_msg.data.push_back(static_cast<float>(c.num_points));
+            zones_msg.data.push_back(c.min_point.x);
+            zones_msg.data.push_back(c.min_point.y);
+            zones_msg.data.push_back(c.max_point.x);
+            zones_msg.data.push_back(c.max_point.y);
+        }
+
+        obstacle_summary_pub_->publish(summary);
+        obstacle_zones_pub_->publish(zones_msg);
+
+        // Throttled log
+        static int log_cnt = 0;
+        if (++log_cnt % 20 == 0)
+        {
             RCLCPP_INFO(this->get_logger(),
-                       "Cluster %zu: x=%.2f, y=%.2f, dist=%.2f, angle=%.1f deg, points=%zu",
-                       i, clusters[i].centroid.x, clusters[i].centroid.y,
-                       clusters[i].distance_to_robot, clusters[i].angle_to_robot,
-                       clusters[i].num_points);
+                       "Clusters=%zu F=%.2fm L=%.2fm R=%.2fm",
+                       clusters.size(), summary.x, summary.y, summary.z);
         }
     }
 

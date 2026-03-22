@@ -14,7 +14,11 @@ add_executable(master src/Master.cpp)
 target_compile_features(master PUBLIC cxx_std_17)
 ament_target_dependencies(master rclcpp std_msgs geometry_msgs)
 
-install(TARGETS master
+add_executable(master_obstacles src/MasterObstacles.cpp)
+target_compile_features(master_obstacles PUBLIC cxx_std_17)
+ament_target_dependencies(master_obstacles rclcpp std_msgs geometry_msgs)
+
+install(TARGETS master master_obstacles
   DESTINATION lib/${PROJECT_NAME})
 
 install(DIRECTORY launch/
