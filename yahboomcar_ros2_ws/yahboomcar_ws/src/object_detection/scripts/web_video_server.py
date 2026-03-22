@@ -134,11 +134,11 @@ h1 { color: #f0883e; font-size: 1.1em; padding: 10px 0 5px; }
       </div>
     </div>
     <div class="param-group">
-      <label>Min Cluster Size <span class="val" id="v_min_cluster_size">30</span></label>
+      <label>Min Cluster Size <span class="val" id="v_min_cluster_size">10</span></label>
       <div class="slider-row">
-        <input type="range" id="min_cluster_size" min="1" max="100" step="1" value="30"
+        <input type="range" id="min_cluster_size" min="1" max="100" step="1" value="10"
                oninput="updateParam(this, 'min_cluster_size', 'int')">
-        <input type="number" id="n_min_cluster_size" min="1" max="100" step="1" value="30"
+        <input type="number" id="n_min_cluster_size" min="1" max="100" step="1" value="10"
                onchange="syncParam('min_cluster_size', this.value, 'int')">
       </div>
     </div>
@@ -436,7 +436,7 @@ class WebVideoNode(Node):
             'range_min': 0.1, 'range_max': 2.0,
             'initial_angle': 70.0, 'end_angle': 290.0,
             'cluster_tolerance': 0.1,
-            'min_cluster_size': 30, 'max_cluster_size': 10000,
+            'min_cluster_size': 10, 'max_cluster_size': 10000,
             'use_voxel_filter': False, 'voxel_leaf_size': 0.02,
             'use_outlier_filter': True,
             'outlier_mean_k': 10, 'outlier_stddev': 0.5,

@@ -148,12 +148,40 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
 
 ---
 
-## Interfaces Web
-- **Debug de deteccion de linea**: `http://192.168.1.171:8081`
-- **Tuning del controlador**: `http://192.168.1.171:8082`
-- **Deteccion de objetos (LiDAR)**: `http://192.168.1.171:8083`
+## Lanzar navegacion CON obstaculos (completo)
 
-> **Nota**: El web server de object detection usa puerto 8083. Si se lanza junto con navegacion, ambos web servers coexisten.
+> Requiere: Camara (Paso 3) + LiDAR (seccion anterior) corriendo.
+
+### Paso A: Matar navegacion anterior (si estaba corriendo)
+```bash
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+  "pkill -9 -f '[n]avigation_with' || true; pkill -9 -f '[n]avigation_without' || true; pkill -9 -f '[i]mage_subscriber' || true; pkill -9 -f '[w]eb_video_server' || true; pkill -9 -f '[c]ontrol_tuning_server' || true; pkill -9 -f '[o]bstacle_avoidance_server' || true; pkill -9 -f '[o]bject_detection_pcl' || true; pkill -9 -f '[m]aster_' || true; sleep 2; echo 'Navegacion detenida'"
+```
+
+### Paso B: Lanzar pipeline completo
+```bash
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 launch navigation_control navigation_with_obstacles_launch.py' > /tmp/navigation_obstacles.log 2>&1 &"
+```
+
+### Paso C: Verificar (~8s)
+```bash
+sleep 8 && sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+  "source /opt/ros/humble/setup.bash && echo '=== NODOS ===' && ros2 node list 2>/dev/null && echo '=== OBSTACLE_SUMMARY ===' && timeout 5 ros2 topic hz /obstacle_summary 2>&1 | head -3"
+```
+
+### Paso D: Activar desde web
+Abrir `http://192.168.1.171:8084` → **START**
+
+---
+
+## Interfaces Web
+- **Debug de deteccion de linea + tuning**: `http://192.168.1.171:8081`
+- **Tuning del controlador (sin obstaculos)**: `http://192.168.1.171:8082`
+- **Deteccion de objetos (LiDAR) + tuning**: `http://192.168.1.171:8083`
+- **Obstacle Avoidance (unificado)**: `http://192.168.1.171:8084` — START/STOP + ambos streams + params de esquivar
+
+> Con `navigation_with_obstacles_launch.py` solo se lanza el **8084** (unificado). Para tunear lane/object detection por separado, usar sus launch individuales.
 
 ---
 
@@ -169,13 +197,23 @@ sshpass -p 'yahboom' scp -o StrictHostKeyChecking=no \
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
   "cd /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws && source /opt/ros/humble/setup.bash && colcon build --packages-select lane_detection"
 
-# navigation_control
+# navigation_control (src + scripts + launch + CMakeLists)
 sshpass -p 'yahboom' scp -o StrictHostKeyChecking=no \
   /home/jose/APEX/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/src/Master.cpp \
+  /home/jose/APEX/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/src/MasterObstacles.cpp \
   jetson@192.168.1.171:/home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/src/
 sshpass -p 'yahboom' scp -o StrictHostKeyChecking=no \
   /home/jose/APEX/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/scripts/control_tuning_server.py \
+  /home/jose/APEX/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/scripts/obstacle_avoidance_server.py \
+  /home/jose/APEX/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/scripts/camera_watchdog.py \
   jetson@192.168.1.171:/home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/scripts/
+sshpass -p 'yahboom' scp -o StrictHostKeyChecking=no \
+  /home/jose/APEX/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/launch/navigation_with_obstacles_launch.py \
+  /home/jose/APEX/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/launch/navigation_without_obstacles_launch.py \
+  jetson@192.168.1.171:/home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/launch/
+sshpass -p 'yahboom' scp -o StrictHostKeyChecking=no \
+  /home/jose/APEX/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/CMakeLists.txt \
+  jetson@192.168.1.171:/home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
   "cd /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws && source /opt/ros/humble/setup.bash && colcon build --packages-select navigation_control"
 

@@ -27,6 +27,7 @@ install(DIRECTORY launch/
 install(PROGRAMS
   scripts/control_tuning_server.py
   scripts/camera_watchdog.py
+  scripts/obstacle_avoidance_server.py
   DESTINATION share/${PROJECT_NAME}/scripts)
 
 ament_package()

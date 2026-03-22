@@ -56,6 +56,10 @@ private:
     const int img_center_ = 300;
     int sector_size_deg_;
 
+    // Zone boundaries
+    double front_zone_start_;
+    double front_zone_end_;
+
     // Web view
     bool enable_web_view_;
     bool headless_;
@@ -81,7 +85,7 @@ public:
         this->declare_parameter("end_angle", 290.0);
 
         this->declare_parameter("cluster_tolerance", 0.1);
-        this->declare_parameter("min_cluster_size", 30);
+        this->declare_parameter("min_cluster_size", 10);
         this->declare_parameter("max_cluster_size", 10000);
 
         this->declare_parameter("use_voxel_filter", false);
@@ -94,6 +98,9 @@ public:
         this->declare_parameter("sector_size_deg", 10);
         this->declare_parameter("enable_web_view", true);
         this->declare_parameter("headless", true);
+
+        this->declare_parameter("front_zone_start", 160.0);
+        this->declare_parameter("front_zone_end", 200.0);
 
         loadParameters();
 
@@ -152,6 +159,9 @@ private:
         sector_size_deg_ = this->get_parameter("sector_size_deg").as_int();
         enable_web_view_ = this->get_parameter("enable_web_view").as_bool();
         headless_ = this->get_parameter("headless").as_bool();
+
+        front_zone_start_ = this->get_parameter("front_zone_start").as_double();
+        front_zone_end_ = this->get_parameter("front_zone_end").as_double();
     }
 
     rcl_interfaces::msg::SetParametersResult onParameterChange(
@@ -177,6 +187,8 @@ private:
             else if (name == "outlier_stddev") outlier_stddev_ = p.as_double();
             else if (name == "show_fps") show_fps_ = p.as_bool();
             else if (name == "sector_size_deg") sector_size_deg_ = p.as_int();
+            else if (name == "front_zone_start") front_zone_start_ = p.as_double();
+            else if (name == "front_zone_end") front_zone_end_ = p.as_double();
 
             RCLCPP_INFO(this->get_logger(), "Parameter updated: %s", name.c_str());
         }
@@ -568,12 +580,12 @@ private:
         return cv::Point2f(img_x, img_y);
     }
 
-    // Zone classification: 0=RIGHT(70-150), 1=FRONT(150-210), 2=LEFT(210-290), -1=outside
+    // Zone classification: 0=RIGHT, 1=FRONT, 2=LEFT, -1=outside
     int classifyZone(float angle_deg) const
     {
-        if (angle_deg >= 150.0f && angle_deg <= 210.0f) return 1; // FRONT
-        if (angle_deg >= 210.0f && angle_deg <= 290.0f) return 2; // LEFT
-        if (angle_deg >= 70.0f  && angle_deg <= 150.0f) return 0; // RIGHT
+        if (angle_deg >= front_zone_start_ && angle_deg <= front_zone_end_) return 1; // FRONT
+        if (angle_deg >= front_zone_end_ && angle_deg <= 290.0f) return 2; // LEFT
+        if (angle_deg >= 70.0f && angle_deg < front_zone_start_) return 0; // RIGHT
         return -1;
     }
 
