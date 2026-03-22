@@ -120,7 +120,7 @@ public:
         this->declare_parameter("min_pass_time", 7.0);
         this->declare_parameter("lane_change_time", 3.0);
         this->declare_parameter("lane_change_steer", 0.4);
-        this->declare_parameter("post_pass_delay", 3.0);
+        this->declare_parameter("post_pass_delay", 4.0);
 
         load_params();
 
