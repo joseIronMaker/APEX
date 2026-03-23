@@ -198,13 +198,13 @@ public:
         this->declare_parameter("persp_bot_y_pct", 95);
 
         // --- New tunable parameters ---
-        this->declare_parameter("center_offset_px", 22);
+        this->declare_parameter("center_offset_px", 24);
         this->declare_parameter("max_curvature_radius", 80.0);
         this->declare_parameter("use_color_filter", 1);
         this->declare_parameter("sat_max_white", 60);
         this->declare_parameter("recovery_blend_frames", 10);
         this->declare_parameter("max_inertial_frames", 90);
-        this->declare_parameter("inertial_straighten_rate", 0.02);
+        this->declare_parameter("inertial_straighten_rate", 0.005);
         this->declare_parameter("calib_frames_needed", 0);
         this->declare_parameter("save_lane_width", false);
 
@@ -1639,9 +1639,32 @@ public:
             }
         }
 
-        // Center line
-        line(img, Point(center_lines, 0), Point(center_cam, img.rows - 1),
-             Scalar(0, 0, 255), 2);
+        // Navigation vector: draw midline of both polynomials (follows curve)
+        {
+            float prev_cx = -1, prev_row = -1;
+            for (float r = img.rows - 1; r >= 0; r -= 4) {
+                float cl = draw_left[0] + draw_left[1]*r + draw_left[2]*r*r;
+                float cr = draw_right[0] + draw_right[1]*r + draw_right[2]*r*r;
+                float cx = (cl + cr) / 2.0f;
+                if (prev_cx >= 0) {
+                    line(img, Point((int)prev_cx, (int)prev_row),
+                         Point((int)cx, (int)r), Scalar(0, 0, 255), 2);
+                }
+                prev_cx = cx;
+                prev_row = r;
+            }
+            // Arrow tip at the far end to show direction
+            if (prev_cx >= 0) {
+                float r1 = img.rows * 0.2f;
+                float r2 = img.rows * 0.1f;
+                float cx1 = (draw_left[0]+draw_left[1]*r1+draw_left[2]*r1*r1
+                           + draw_right[0]+draw_right[1]*r1+draw_right[2]*r1*r1) / 2.0f;
+                float cx2 = (draw_left[0]+draw_left[1]*r2+draw_left[2]*r2*r2
+                           + draw_right[0]+draw_right[1]*r2+draw_right[2]*r2*r2) / 2.0f;
+                arrowedLine(img, Point((int)cx1, (int)r1),
+                            Point((int)cx2, (int)r2), Scalar(0, 0, 255), 2, 8, 0, 0.3);
+            }
+        }
 
         // Save last polynomials
         for (int k = 0; k < 3; k++) {

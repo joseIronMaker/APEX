@@ -63,10 +63,10 @@ private:
 public:
     Master() : Node("master_control") {
         // Main gains
-        this->declare_parameter("kp_cte", 0.85);
+        this->declare_parameter("kp_cte", 1.3);
         this->declare_parameter("kp_heading", 0.6);
-        this->declare_parameter("kff", 0.2);
-        this->declare_parameter("max_speed", 0.22);
+        this->declare_parameter("kff", 0.5);
+        this->declare_parameter("max_speed", 0.26);
 
         // Secondary
         this->declare_parameter("kv_curve", 0.85);
@@ -158,14 +158,33 @@ private:
         }
 
         // ----------------------------------------------------------
-        // Steering: 3 parallel terms
-        //   kp_cte * CTE:      "I'm offset, go back to center"
-        //   kp_heading * head:  "I'm misaligned, straighten"
-        //   kff * curvature:    "Curve ahead, pre-turn"
+        // Per-term weights based on lane state
+        // Heading = road direction (reliable even with one line)
+        // CTE = centering (depends on accurate lane positions)
+        // Curvature = curve anticipation
         // ----------------------------------------------------------
-        double steer = kp_cte_ * cte_
-                     + kp_heading_ * heading_
-                     + kff_ * curvature_;
+        double cte_w = 1.0, head_w = 1.0, curv_w = 1.0;
+        switch (lane_state_) {
+            case 0: break;  // BOTH_LINES: normal weights
+            case 1:         // ONE_LINE: heading dominates, CTE still centers
+                cte_w = 0.55;
+                head_w = 1.5;
+                break;
+            case 2:         // NO_LINES: mostly heading from inertial
+                cte_w = 0.15;
+                head_w = 1.0;
+                curv_w = 0.5;
+                break;
+            case 3:         // RECOVERING: blending back to normal
+                cte_w = 0.65;
+                head_w = 1.15;
+                curv_w = 0.9;
+                break;
+        }
+
+        double steer = kp_cte_ * cte_ * cte_w
+                     + kp_heading_ * heading_ * head_w
+                     + kff_ * curvature_ * curv_w;
 
         // ----------------------------------------------------------
         // Scale by detection confidence
@@ -174,18 +193,6 @@ private:
         // ----------------------------------------------------------
         float conf_scale = std::max(0.3f, confidence_);
         steer *= conf_scale;
-
-        // ----------------------------------------------------------
-        // Scale by lane state
-        // The lane detector handles inertial nav internally;
-        // here we just reduce aggressiveness
-        // ----------------------------------------------------------
-        switch (lane_state_) {
-            case 0: break;                       // BOTH_LINES: full
-            case 1: steer *= 0.85; break;        // ONE_LINE: slightly less
-            case 2: steer *= 0.5; break;         // NO_LINES: conservative
-            case 3: steer *= 0.7; break;         // RECOVERING: transition
-        }
 
         steer = std::clamp(steer, -max_angular_, max_angular_);
 
@@ -216,10 +223,10 @@ private:
         static int log_cnt = 0;
         if (++log_cnt % 30 == 0) {
             RCLCPP_INFO(this->get_logger(),
-                "[CTRL] cte=%.2f head=%.2f curv=%.2f -> az=%.3f vx=%.3f "
-                "conf=%.1f state=%d",
-                cte_, heading_, curvature_, steer, speed,
-                confidence_, lane_state_);
+                "[CTRL] cte=%.2f(w%.2f) head=%.2f(w%.2f) curv=%.2f(w%.2f) "
+                "-> az=%.3f vx=%.3f conf=%.1f state=%d",
+                cte_, cte_w, heading_, head_w, curvature_, curv_w,
+                steer, speed, confidence_, lane_state_);
         }
     }
 };

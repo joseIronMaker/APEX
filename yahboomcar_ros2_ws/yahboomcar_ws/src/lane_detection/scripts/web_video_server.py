@@ -221,11 +221,11 @@ h1 { color: #58a6ff; font-size: 1.1em; padding: 10px 0 5px; }
     </div>
 
     <div class="param-group">
-      <label>Center Offset (px) <span class="val" id="v_center_offset_px">22</span></label>
+      <label>Center Offset (px) <span class="val" id="v_center_offset_px">24</span></label>
       <div class="slider-row">
-        <input type="range" id="center_offset_px" min="-50" max="50" step="1" value="22"
+        <input type="range" id="center_offset_px" min="-50" max="50" step="1" value="24"
                oninput="updateParam(this, 'center_offset_px', 'int')">
-        <input type="number" id="n_center_offset_px" min="-50" max="50" step="1" value="22"
+        <input type="number" id="n_center_offset_px" min="-50" max="50" step="1" value="24"
                onchange="syncParam('center_offset_px', this.value, 'int')">
       </div>
     </div>
@@ -250,11 +250,11 @@ h1 { color: #58a6ff; font-size: 1.1em; padding: 10px 0 5px; }
       </div>
     </div>
     <div class="param-group">
-      <label>Inertial Straighten Rate <span class="val" id="v_inertial_straighten_rate">0.02</span></label>
+      <label>Inertial Straighten Rate <span class="val" id="v_inertial_straighten_rate">0.005</span></label>
       <div class="slider-row">
-        <input type="range" id="inertial_straighten_rate" min="0.005" max="0.1" step="0.005" value="0.02"
+        <input type="range" id="inertial_straighten_rate" min="0.001" max="0.1" step="0.001" value="0.005"
                oninput="updateParam(this, 'inertial_straighten_rate', 'double')">
-        <input type="number" id="n_inertial_straighten_rate" min="0.005" max="0.1" step="0.005" value="0.02"
+        <input type="number" id="n_inertial_straighten_rate" min="0.001" max="0.1" step="0.001" value="0.005"
                onchange="syncParam('inertial_straighten_rate', this.value, 'double')">
       </div>
     </div>
@@ -621,14 +621,14 @@ class WebVideoNode(Node):
             'persp_top_y_pct': 80,
             'persp_bot_left_pct': 0, 'persp_bot_right_pct': 100,
             'persp_bot_y_pct': 95,
-            'center_offset_px': 22,
+            'center_offset_px': 24,
             # New params
             'max_curvature_radius': 80.0,
             'use_color_filter': 1,
             'sat_max_white': 60,
             'recovery_blend_frames': 10,
             'max_inertial_frames': 90,
-            'inertial_straighten_rate': 0.02,
+            'inertial_straighten_rate': 0.005,
         }
         # ROS2 service client (no subprocess)
         self._param_client = self.create_client(

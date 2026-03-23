@@ -105,10 +105,10 @@ private:
 public:
     MasterObstacles() : Node("master_control") {
         // Lane following params
-        this->declare_parameter("kp_cte", 0.85);
+        this->declare_parameter("kp_cte", 1.3);
         this->declare_parameter("kp_heading", 0.6);
-        this->declare_parameter("kff", 0.2);
-        this->declare_parameter("max_speed", 0.22);
+        this->declare_parameter("kff", 0.5);
+        this->declare_parameter("max_speed", 0.26);
         this->declare_parameter("kv_curve", 0.85);
         this->declare_parameter("max_angular", 1.0);
         this->declare_parameter("enabled", false);
@@ -445,23 +445,37 @@ private:
         }
 
         // === NORMAL LANE FOLLOWING ===
-        double steer = kp_cte_ * cte_
-                     + kp_heading_ * heading_
-                     + kff_ * curvature_;
+        // Per-term weights based on lane state
+        // Heading = road direction (reliable even with one line)
+        // CTE = centering (depends on accurate lane positions)
+        double cte_w = 1.0, head_w = 1.0, curv_w = 1.0;
+        if (drive_state_ == DriveState::LANE_DRIVING || drive_state_ == DriveState::SLOWING) {
+            switch (lane_state_) {
+                case 0: break;  // BOTH_LINES: normal weights
+                case 1:         // ONE_LINE: heading dominates, CTE still centers
+                    cte_w = 0.55;
+                    head_w = 1.5;
+                    break;
+                case 2:         // NO_LINES: mostly heading
+                    cte_w = 0.15;
+                    head_w = 1.0;
+                    curv_w = 0.5;
+                    break;
+                case 3:         // RECOVERING: blending back
+                    cte_w = 0.65;
+                    head_w = 1.15;
+                    curv_w = 0.9;
+                    break;
+            }
+        }
+
+        double steer = kp_cte_ * cte_ * cte_w
+                     + kp_heading_ * heading_ * head_w
+                     + kff_ * curvature_ * curv_w;
 
         // Confidence scaling
         float conf_scale = std::max(0.3f, confidence_);
         steer *= conf_scale;
-
-        // Lane state scaling (only during normal driving)
-        if (drive_state_ == DriveState::LANE_DRIVING || drive_state_ == DriveState::SLOWING) {
-            switch (lane_state_) {
-                case 0: break;
-                case 1: steer *= 0.85; break;
-                case 2: steer *= 0.5; break;
-                case 3: steer *= 0.7; break;
-            }
-        }
 
         steer = std::clamp(steer, -max_angular_, max_angular_);
 
