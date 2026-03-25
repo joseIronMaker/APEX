@@ -201,14 +201,25 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   </div>
 
   <div class="param-group">
-    <label>Lane Change Time (s) <span class="val" id="v_lane_change_time">3.00</span></label>
+    <label>Lane Change Time (s) <span class="val" id="v_lane_change_time">3.50</span></label>
     <div class="slider-row">
-      <input type="range" id="lane_change_time" min="0.5" max="5.0" step="0.25" value="3.00"
+      <input type="range" id="lane_change_time" min="0.5" max="5.0" step="0.25" value="3.50"
              oninput="updateParam(this,'lane_change_time')">
-      <input type="number" id="n_lane_change_time" min="0.5" max="5.0" step="0.1" value="3.00"
+      <input type="number" id="n_lane_change_time" min="0.5" max="5.0" step="0.1" value="3.50"
              onchange="syncParam('lane_change_time',this.value)">
     </div>
-    <div class="hint">Segundos girando open-loop al cambiar de carril (sin seguir linea)</div>
+    <div class="hint">Segundos girando open-loop al cambiar de carril (PASSING)</div>
+  </div>
+
+  <div class="param-group">
+    <label>Return Lane Change Time (s) <span class="val" id="v_return_lane_change_time">3.50</span></label>
+    <div class="slider-row">
+      <input type="range" id="return_lane_change_time" min="0.5" max="5.0" step="0.25" value="3.50"
+             oninput="updateParam(this,'return_lane_change_time')">
+      <input type="number" id="n_return_lane_change_time" min="0.5" max="5.0" step="0.1" value="3.50"
+             onchange="syncParam('return_lane_change_time',this.value)">
+    </div>
+    <div class="hint">Segundos girando open-loop al regresar al carril (RETURNING)</div>
   </div>
 
   <div class="param-group">
@@ -234,11 +245,11 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   </div>
 
   <div class="param-group">
-    <label>Post Pass Delay (s) <span class="val" id="v_post_pass_delay">4.00</span></label>
+    <label>Post Pass Delay (s) <span class="val" id="v_post_pass_delay">1.00</span></label>
     <div class="slider-row">
-      <input type="range" id="post_pass_delay" min="0.0" max="6.0" step="0.5" value="4.00"
+      <input type="range" id="post_pass_delay" min="0.0" max="6.0" step="0.5" value="1.00"
              oninput="updateParam(this,'post_pass_delay')">
-      <input type="number" id="n_post_pass_delay" min="0.0" max="6.0" step="0.1" value="4.00"
+      <input type="number" id="n_post_pass_delay" min="0.0" max="6.0" step="0.1" value="1.00"
              onchange="syncParam('post_pass_delay',this.value)">
     </div>
     <div class="hint">Segundos extra conduciendo despues de detectar que paso el obstaculo</div>
@@ -474,15 +485,17 @@ _lidar_id = [0]
 
 class ObstacleAvoidanceNode(Node):
     PARAM_NAMES = ['slow_dist', 'stop_dist', 'clear_dist', 'min_pass_time',
-                   'lane_change_time', 'lane_change_steer', 'post_pass_delay', 'max_speed']
+                   'lane_change_time', 'return_lane_change_time', 'lane_change_steer',
+                   'post_pass_delay', 'max_speed']
 
     def __init__(self):
         super().__init__('obstacle_avoidance_server')
         self.nav_enabled = False
         self._param_cache = {
             'slow_dist': 1.0, 'stop_dist': 0.6, 'clear_dist': 0.8,
-            'min_pass_time': 7.0, 'lane_change_time': 3.0,
-            'lane_change_steer': 0.4, 'post_pass_delay': 4.0, 'max_speed': 0.26,
+            'min_pass_time': 7.0, 'lane_change_time': 3.5,
+            'return_lane_change_time': 3.5, 'lane_change_steer': 0.4,
+            'post_pass_delay': 1.0, 'max_speed': 0.26,
         }
 
         # Load saved config

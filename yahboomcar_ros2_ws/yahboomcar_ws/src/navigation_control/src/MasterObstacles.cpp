@@ -100,6 +100,7 @@ private:
     double min_pass_time_;
     double lane_change_time_;   // seconds of open-loop steering per lane change
     double lane_change_steer_;  // angular vel during open-loop (rad/s, positive=left)
+    double return_lane_change_time_; // seconds of open-loop steering for RETURNING (separate from PASSING)
     double post_pass_delay_;    // seconds to keep driving after detecting obstacle passed
 
 public:
@@ -118,9 +119,10 @@ public:
         this->declare_parameter("stop_dist", 0.6);
         this->declare_parameter("clear_dist", 0.8);
         this->declare_parameter("min_pass_time", 7.0);
-        this->declare_parameter("lane_change_time", 3.0);
+        this->declare_parameter("lane_change_time", 3.5);
         this->declare_parameter("lane_change_steer", 0.4);
-        this->declare_parameter("post_pass_delay", 4.0);
+        this->declare_parameter("return_lane_change_time", 3.5);
+        this->declare_parameter("post_pass_delay", 1.0);
 
         load_params();
 
@@ -192,6 +194,7 @@ private:
         min_pass_time_ = this->get_parameter("min_pass_time").as_double();
         lane_change_time_ = this->get_parameter("lane_change_time").as_double();
         lane_change_steer_ = this->get_parameter("lane_change_steer").as_double();
+        return_lane_change_time_ = this->get_parameter("return_lane_change_time").as_double();
         post_pass_delay_ = this->get_parameter("post_pass_delay").as_double();
     }
 
@@ -220,6 +223,7 @@ private:
             else if (name == "min_pass_time") min_pass_time_ = p.as_double();
             else if (name == "lane_change_time") lane_change_time_ = p.as_double();
             else if (name == "lane_change_steer") lane_change_steer_ = p.as_double();
+            else if (name == "return_lane_change_time") return_lane_change_time_ = p.as_double();
             else if (name == "post_pass_delay") post_pass_delay_ = p.as_double();
 
             RCLCPP_INFO(this->get_logger(), "Param '%s' = %s",
@@ -269,7 +273,7 @@ private:
         // Other states: 25cm
         double t = seconds_in_state();
         bool in_lane_change = (drive_state_ == DriveState::PASSING && t < lane_change_time_)
-                           || (drive_state_ == DriveState::RETURNING && t < lane_change_time_);
+                           || (drive_state_ == DriveState::RETURNING && t < return_lane_change_time_);
         float e_thresh = in_lane_change ? 0.15f : 0.25f;
         if (front_dist_ <= e_thresh && drive_state_ != DriveState::STOPPED) {
             RCLCPP_WARN(this->get_logger(), "EMERGENCY STOP: front=%.2fm (thresh=%.2f)",
@@ -336,8 +340,8 @@ private:
                         change_state(DriveState::STOPPED);
                         break;
                     }
-                    // Detect obstacle passed: by angle (70-120°) OR right side clear
-                    bool angle_passed = (tracked_angle_ >= 70.0f && tracked_angle_ <= 120.0f);
+                    // Detect obstacle passed: by angle (70-75°, last 5° of RIGHT zone) OR right side clear
+                    bool angle_passed = (tracked_angle_ >= 70.0f && tracked_angle_ <= 75.0f);
                     bool right_clear = (right_dist_ > clear_dist_);
                     if ((angle_passed || right_clear) && obstacle_passed_time_ < 0.0) {
                         obstacle_passed_time_ = t;
@@ -361,7 +365,7 @@ private:
 
         case DriveState::RETURNING:
             // During open-loop lane change phase: no checks
-            if (t > lane_change_time_) {
+            if (t > return_lane_change_time_) {
                 // Back in right lane, resume
                 change_state(DriveState::LANE_DRIVING);
             }
@@ -434,7 +438,7 @@ private:
             log_control(t, twist.angular.z, twist.linear.x);
             return;
         }
-        if (drive_state_ == DriveState::RETURNING && t < lane_change_time_) {
+        if (drive_state_ == DriveState::RETURNING && t < return_lane_change_time_) {
             // Steer RIGHT: negative angular.z, slow speed
             geometry_msgs::msg::Twist twist;
             twist.linear.x = max_speed_ * 0.5;

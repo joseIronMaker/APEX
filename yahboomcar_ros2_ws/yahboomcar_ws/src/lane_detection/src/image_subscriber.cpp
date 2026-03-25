@@ -954,28 +954,32 @@ public:
 
             int mean_leftx = 0, mean_rightx = 0;
             int count_left = 0, count_right = 0;
+            std::vector<Point> tmp_left, tmp_right;
 
             for (int r = win_y_low; r < win_y_high; r++) {
                 for (int c = win_xleft_low; c < win_xleft_high; c++) {
                     if (img.at<uchar>(r, c) > 0) {
-                        left_points.push_back(Point(r, c));
+                        tmp_left.push_back(Point(r, c));
                         mean_leftx += c;
                         count_left++;
                     }
                 }
                 for (int c = win_xright_low; c < win_xright_high; c++) {
                     if (img.at<uchar>(r, c) > 0) {
-                        right_points.push_back(Point(r, c));
+                        tmp_right.push_back(Point(r, c));
                         mean_rightx += c;
                         count_right++;
                     }
                 }
             }
 
+            // Solo agregar puntos al polinomio si hay suficientes (línea real)
             if (count_left >= minpix) {
+                left_points.insert(left_points.end(), tmp_left.begin(), tmp_left.end());
                 leftx_current = mean_leftx / count_left;
             }
             if (count_right >= minpix) {
+                right_points.insert(right_points.end(), tmp_right.begin(), tmp_right.end());
                 rightx_current = mean_rightx / count_right;
             }
         }
@@ -1486,16 +1490,45 @@ public:
                 n_left_pts, n_right_pts, find_line_left, find_line_right, lb, rb);
         }
 
-        // Sanity check: right > left
+        // Sanity check: lines must not converge/cross at any height
         if (find_line_left && find_line_right) {
-            float lb = polyleft[0] + polyleft[1] * (img.rows-1) +
-                      polyleft[2] * (img.rows-1)*(img.rows-1);
-            float rb = polyright[0] + polyright[1] * (img.rows-1) +
-                      polyright[2] * (img.rows-1)*(img.rows-1);
-            if (rb < lb + 20) {
-                RCLCPP_INFO(this->get_logger(),
-                    "SANITY: right(%.0f) < left(%.0f)+20, rejecting right", rb, lb);
-                find_line_right = false;
+            bool lines_cross = false;
+            for (int check_row : {img.rows - 1, img.rows / 2, img.rows / 4}) {
+                float r = (float)check_row;
+                float lx = polyleft[0] + polyleft[1] * r + polyleft[2] * r * r;
+                float rx = polyright[0] + polyright[1] * r + polyright[2] * r * r;
+                if (rx < lx + 10) {
+                    lines_cross = true;
+                    break;
+                }
+            }
+            if (lines_cross) {
+                // Reject the line without smooth history (recently reset = suspect),
+                // or the one that changed more vs its smooth history
+                bool reject_right;
+                if (has_smooth_left_ && !has_smooth_right_) {
+                    reject_right = true;  // RIGHT has no history, it's the suspect
+                } else if (!has_smooth_left_ && has_smooth_right_) {
+                    reject_right = false;  // LEFT has no history
+                } else {
+                    float dev_left = 0, dev_right = 0;
+                    for (int i = 0; i < 3; i++) {
+                        if (has_smooth_left_)
+                            dev_left += std::abs(polyleft[i] - polyleft_smooth[i]);
+                        if (has_smooth_right_)
+                            dev_right += std::abs(polyright[i] - polyright_smooth[i]);
+                    }
+                    reject_right = (dev_right >= dev_left);
+                }
+                if (reject_right) {
+                    RCLCPP_INFO(this->get_logger(), "CROSS: rejecting RIGHT");
+                    find_line_right = false;
+                    has_smooth_right_ = false;
+                } else {
+                    RCLCPP_INFO(this->get_logger(), "CROSS: rejecting LEFT");
+                    find_line_left = false;
+                    has_smooth_left_ = false;
+                }
             }
         }
 
@@ -1567,6 +1600,25 @@ public:
         // Choose smoothed or last polynomials
         float* draw_left  = has_smooth_left_  ? polyleft_smooth  : polyleft_last;
         float* draw_right = has_smooth_right_ ? polyright_smooth : polyright_last;
+
+        // Final crossing guard: if drawn lines converge anywhere, kill the right
+        for (int cr : {PROC_HEIGHT - 1, PROC_HEIGHT / 2, PROC_HEIGHT / 4, 0}) {
+            float r = (float)cr;
+            float lx = draw_left[0] + draw_left[1]*r + draw_left[2]*r*r;
+            float rx = draw_right[0] + draw_right[1]*r + draw_right[2]*r*r;
+            if (rx < lx + 10) {
+                has_smooth_right_ = false;
+                find_line_right = false;
+                draw_right = draw_left;  // fallback: infer from left
+                // Shift right by lane width
+                static float inferred_r[3];
+                inferred_r[0] = draw_left[0] + lane_width_px_;
+                inferred_r[1] = draw_left[1];
+                inferred_r[2] = draw_left[2];
+                draw_right = inferred_r;
+                break;
+            }
+        }
 
         // State-dependent processing
         float inferred_left[3], inferred_right[3];
