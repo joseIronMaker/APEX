@@ -74,6 +74,13 @@ private:
     uint8_t lane_state_ = 0;
     bool enabled_ = false;
 
+    // === Kalman filter for steering (Rojas kinematic model) ===
+    // State: expected steering. Prediction: steering stays same.
+    // Low confidence → trust prediction (previous steer), ignore noisy measurement.
+    // High confidence → trust measurement (lane detection).
+    float kalman_steer_ = 0.0f;
+    float kalman_P_ = 1.0f;
+
     // === Lane following gains ===
     double kp_cte_;
     double kp_heading_;
@@ -119,9 +126,9 @@ public:
         this->declare_parameter("stop_dist", 0.6);
         this->declare_parameter("clear_dist", 0.8);
         this->declare_parameter("min_pass_time", 7.0);
-        this->declare_parameter("lane_change_time", 3.5);
+        this->declare_parameter("lane_change_time", 3.0);
         this->declare_parameter("lane_change_steer", 0.4);
-        this->declare_parameter("return_lane_change_time", 3.5);
+        this->declare_parameter("return_lane_change_time", 3.0);
         this->declare_parameter("post_pass_delay", 1.0);
 
         load_params();
@@ -473,15 +480,22 @@ private:
             }
         }
 
-        double steer = kp_cte_ * cte_ * cte_w
-                     + kp_heading_ * heading_ * head_w
-                     + kff_ * curvature_ * curv_w;
+        double raw_steer = kp_cte_ * cte_ * cte_w
+                         + kp_heading_ * heading_ * head_w
+                         + kff_ * curvature_ * curv_w;
+        raw_steer = std::clamp(raw_steer, -max_angular_, max_angular_);
 
-        // Confidence scaling
-        float conf_scale = std::max(0.3f, confidence_);
-        steer *= conf_scale;
+        // Kalman filter (Rojas kinematic model):
+        // Predict: steering stays same. Update: weighted by confidence.
+        // High confidence → follow lane detection. Low → keep previous steering.
+        float Q = 0.02f;   // process noise (steering changes gradually)
+        float R = 0.05f / std::max(0.1f, confidence_);  // measurement noise (high when low confidence)
+        float P_pred = kalman_P_ + Q;
+        float K = P_pred / (P_pred + R);
+        kalman_steer_ = kalman_steer_ + K * ((float)raw_steer - kalman_steer_);
+        kalman_P_ = (1.0f - K) * P_pred;
 
-        steer = std::clamp(steer, -max_angular_, max_angular_);
+        double steer = (double)kalman_steer_;
 
         // Speed based on drive state
         double speed = max_speed_;

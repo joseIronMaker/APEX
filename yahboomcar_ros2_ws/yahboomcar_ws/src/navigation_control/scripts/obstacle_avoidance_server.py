@@ -124,6 +124,19 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
 .save-btn:hover { background: #2ea043; }
 .save-btn.saved { background: #1f6feb; border-color: #388bfd; }
 
+/* Toggle switch */
+.toggle-row { display: flex; align-items: center; gap: 10px; }
+.toggle-label { font-size: 0.85em; color: #8b949e; }
+.toggle-label.active { color: #3fb950; }
+.toggle { position: relative; width: 48px; height: 26px; cursor: pointer; }
+.toggle input { opacity: 0; width: 0; height: 0; }
+.toggle .slider { position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+                  background: #da3633; border-radius: 13px; transition: 0.3s; }
+.toggle .slider:before { content: ''; position: absolute; width: 20px; height: 20px;
+    left: 3px; bottom: 3px; background: #fff; border-radius: 50%; transition: 0.3s; }
+.toggle input:checked + .slider { background: #238636; }
+.toggle input:checked + .slider:before { transform: translateX(22px); }
+
 @media (max-width: 640px) {
   .streams { flex-direction: column; }
   .nav-bar { gap: 10px; }
@@ -133,6 +146,13 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
 <h1>APEX Obstacle Avoidance</h1>
 
 <div class="nav-bar">
+  <div class="toggle-row">
+    <span class="toggle-label" id="procLabel">LANE OFF</span>
+    <label class="toggle">
+      <input type="checkbox" id="procToggle" onchange="toggleProcessing(this.checked)">
+      <span class="slider"></span>
+    </label>
+  </div>
   <button class="start-btn" onclick="navControl('start')">START</button>
   <div class="nav-status stopped" id="navStatus">STOPPED</div>
   <button class="stop-btn" onclick="navControl('stop')">STOP</button>
@@ -201,22 +221,22 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   </div>
 
   <div class="param-group">
-    <label>Lane Change Time (s) <span class="val" id="v_lane_change_time">3.50</span></label>
+    <label>Lane Change Time (s) <span class="val" id="v_lane_change_time">3.00</span></label>
     <div class="slider-row">
-      <input type="range" id="lane_change_time" min="0.5" max="5.0" step="0.25" value="3.50"
+      <input type="range" id="lane_change_time" min="0.5" max="5.0" step="0.25" value="3.00"
              oninput="updateParam(this,'lane_change_time')">
-      <input type="number" id="n_lane_change_time" min="0.5" max="5.0" step="0.1" value="3.50"
+      <input type="number" id="n_lane_change_time" min="0.5" max="5.0" step="0.1" value="3.00"
              onchange="syncParam('lane_change_time',this.value)">
     </div>
     <div class="hint">Segundos girando open-loop al cambiar de carril (PASSING)</div>
   </div>
 
   <div class="param-group">
-    <label>Return Lane Change Time (s) <span class="val" id="v_return_lane_change_time">3.50</span></label>
+    <label>Return Lane Change Time (s) <span class="val" id="v_return_lane_change_time">3.00</span></label>
     <div class="slider-row">
-      <input type="range" id="return_lane_change_time" min="0.5" max="5.0" step="0.25" value="3.50"
+      <input type="range" id="return_lane_change_time" min="0.5" max="5.0" step="0.25" value="3.00"
              oninput="updateParam(this,'return_lane_change_time')">
-      <input type="number" id="n_return_lane_change_time" min="0.5" max="5.0" step="0.1" value="3.50"
+      <input type="number" id="n_return_lane_change_time" min="0.5" max="5.0" step="0.1" value="3.00"
              onchange="syncParam('return_lane_change_time',this.value)">
     </div>
     <div class="hint">Segundos girando open-loop al regresar al carril (RETURNING)</div>
@@ -271,6 +291,23 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
 
 <script>
 let debounceTimers = {};
+
+function toggleProcessing(enabled) {
+  let label = document.getElementById('procLabel');
+  fetch('/toggle_processing', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({enabled: enabled})
+  })
+  .then(r => r.json())
+  .then(d => {
+    if (d.ok) {
+      label.textContent = enabled ? 'LANE ON' : 'LANE OFF';
+      label.className = 'toggle-label' + (enabled ? ' active' : '');
+    }
+  })
+  .catch(() => { label.textContent = 'ERROR'; });
+}
 
 function navControl(action) {
   let st = document.getElementById('navStatus');
@@ -445,6 +482,13 @@ class MJPEGHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 self._json_response({'ok': False, 'error': str(e)}, 400)
 
+        elif self.path == '/toggle_processing':
+            try:
+                ok, msg = ros_node.set_processing_enabled(data.get('enabled', False))
+                self._json_response({'ok': ok, 'message': msg})
+            except Exception as e:
+                self._json_response({'ok': False, 'error': str(e)}, 400)
+
         elif self.path == '/nav_control':
             try:
                 ok, msg = ros_node.set_nav_enabled(data['action'] == 'start')
@@ -493,8 +537,8 @@ class ObstacleAvoidanceNode(Node):
         self.nav_enabled = False
         self._param_cache = {
             'slow_dist': 1.0, 'stop_dist': 0.6, 'clear_dist': 0.8,
-            'min_pass_time': 7.0, 'lane_change_time': 3.5,
-            'return_lane_change_time': 3.5, 'lane_change_steer': 0.4,
+            'min_pass_time': 7.0, 'lane_change_time': 3.0,
+            'return_lane_change_time': 3.0, 'lane_change_steer': 0.4,
             'post_pass_delay': 1.0, 'max_speed': 0.26,
         }
 
@@ -515,9 +559,11 @@ class ObstacleAvoidanceNode(Node):
         self.create_subscription(Image, '/object_detection/debug_image', self._lidar_cb, 5)
         self.create_subscription(Vector3, '/obstacle_summary', self._obstacle_cb, 5)
 
-        # ROS2 service client
+        # ROS2 service clients
         self._param_client = self.create_client(
             SetParameters, '/master_control/set_parameters')
+        self._lane_param_client = self.create_client(
+            SetParameters, '/line_detection/set_parameters')
         self._lock = threading.Lock()
 
         # Apply saved config after 3s
@@ -598,6 +644,38 @@ class ObstacleAvoidanceNode(Node):
             return ok, msg
         except Exception as e:
             return False, str(e)
+
+    def set_processing_enabled(self, enabled):
+        try:
+            p = RosParameter()
+            p.name = 'processing_enabled'
+            pv = ParameterValue()
+            pv.type = ParameterType.PARAMETER_BOOL
+            pv.bool_value = enabled
+            p.value = pv
+            ok, msg = self._call_set_params_on(self._lane_param_client, [p])
+            return ok, msg
+        except Exception as e:
+            return False, str(e)
+
+    def _call_set_params_on(self, client, params):
+        with self._lock:
+            if not client.wait_for_service(timeout_sec=1.0):
+                return False, 'service unavailable'
+            req = SetParameters.Request()
+            req.parameters = params
+            future = client.call_async(req)
+            start = self.get_clock().now()
+            while not future.done():
+                rclpy.spin_once(self, timeout_sec=0.05)
+                elapsed = (self.get_clock().now() - start).nanoseconds / 1e9
+                if elapsed > 2.0:
+                    return False, 'timeout'
+            result = future.result()
+            if result and result.results:
+                ok = all(r.successful for r in result.results)
+                return ok, 'ok' if ok else 'rejected'
+            return False, 'no result'
 
     def set_nav_enabled(self, enabled):
         try:

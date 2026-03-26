@@ -48,6 +48,7 @@ private:
     image_transport::Publisher debug_image_pub_;
     bool enable_web_view_;
     bool headless_;
+    bool processing_enabled_;
 
     std_msgs::msg::Int16 center_message;
     std_msgs::msg::UInt8 angle_line_message;
@@ -175,8 +176,10 @@ public:
         // --- Static parameters ---
         this->declare_parameter("enable_web_view", true);
         this->declare_parameter("headless", true);
+        this->declare_parameter("processing_enabled", false);
         enable_web_view_ = this->get_parameter("enable_web_view").as_bool();
         headless_ = this->get_parameter("headless").as_bool();
+        processing_enabled_ = this->get_parameter("processing_enabled").as_bool();
 
         // --- Existing tunable parameters ---
         this->declare_parameter("adaptive_block", 51);
@@ -199,7 +202,7 @@ public:
 
         // --- New tunable parameters ---
         this->declare_parameter("center_offset_px", 24);
-        this->declare_parameter("max_curvature_radius", 80.0);
+        this->declare_parameter("max_curvature_radius", 50.0);
         this->declare_parameter("use_color_filter", 1);
         this->declare_parameter("sat_max_white", 60);
         this->declare_parameter("recovery_blend_frames", 10);
@@ -365,6 +368,10 @@ public:
                 inertial_straighten_rate_ = p.as_double();
             } else if (p.get_name() == "save_lane_width") {
                 if (p.as_bool()) save_lane_width_requested_ = true;
+            } else if (p.get_name() == "processing_enabled") {
+                processing_enabled_ = p.as_bool();
+                RCLCPP_INFO(this->get_logger(), "Processing %s",
+                    processing_enabled_ ? "ENABLED" : "DISABLED");
             }
             RCLCPP_INFO(this->get_logger(), "Parameter '%s' updated", p.get_name().c_str());
         }
@@ -381,6 +388,7 @@ public:
     // Main callback
     // ============================================================
     void LineDetectionCb(const sensor_msgs::msg::Image::SharedPtr msg) {
+        if (!processing_enabled_) return;
         set_start_time();
         cv_bridge::CvImagePtr cv_ptr;
         try {
@@ -801,6 +809,23 @@ public:
         return peaks;
     }
 
+    // Check if points form a LINE (tall & narrow) or a BLOB (wide & short)
+    // A blob/mancha has no line structure — RANSAC fits garbage to it
+    bool points_form_line(const std::vector<Point>& pts) {
+        if (pts.empty()) return false;
+        int min_row = INT_MAX, max_row = 0, min_col = INT_MAX, max_col = 0;
+        for (const auto& p : pts) {
+            min_row = std::min(min_row, p.x);
+            max_row = std::max(max_row, p.x);
+            min_col = std::min(min_col, p.y);
+            max_col = std::max(max_col, p.y);
+        }
+        int row_span = max_row - min_row;
+        int col_span = max_col - min_col;
+        // Real line: spans at least 1/3 of image height and is taller than wide
+        return (row_span > PROC_HEIGHT / 3) && (row_span > col_span);
+    }
+
     // ============================================================
     // Histogram — with robust peak detection (Mejora 3)
     // ============================================================
@@ -856,11 +881,10 @@ public:
     // ============================================================
     void locate_lanes(Mat &img, Mat &out_img) {
         (void)out_img;
-        if (detected && frames_since_detection_ < 5) {
-            search_around_poly(img);
-        } else {
-            sliding_window_search(img);
-        }
+        // Always use histogram search — search_around_poly depends on
+        // the smooth polynomial, which on curves can be corrupted and
+        // creates a feedback loop (bad smooth → search wrong area → more noise)
+        sliding_window_search(img);
     }
 
     void search_around_poly(Mat &img) {
@@ -995,6 +1019,11 @@ public:
             left_inlier_ratio_ = 0.0f;
             return false;
         }
+        // Reject blobs: points must form a line, not a mancha
+        if (!points_form_line(left_points)) {
+            left_inlier_ratio_ = 0.0f;
+            return false;
+        }
         bool ok = polyfit_ransac(left_points, polyleft, 150, 12.0, &left_inlier_ratio_);
         if (ok) {
             // Sanity check: bottom of image
@@ -1015,6 +1044,11 @@ public:
     bool regression_right() {
         int npts = (int)right_points.size();
         if (npts < ransac_min_points_) {
+            right_inlier_ratio_ = 0.0f;
+            return false;
+        }
+        // Reject blobs: points must form a line, not a mancha
+        if (!points_form_line(right_points)) {
             right_inlier_ratio_ = 0.0f;
             return false;
         }
@@ -1269,10 +1303,11 @@ public:
         float blend = std::min(1.0f,
             frames_no_lines_ * (float)inertial_straighten_rate_);
 
-        // Blend last good control_ref toward zero (straight)
+        // Keep last good steering — on curves we must keep turning
+        // Only CTE decays (centering is unreliable without lines)
         float inertial_cte = last_cte_ * (1.0f - blend);
-        float inertial_heading = last_heading_ * (1.0f - blend);
-        float inertial_curvature = last_curvature_ * (1.0f - blend);
+        float inertial_heading = last_heading_;
+        float inertial_curvature = last_curvature_;
 
         // Publish inertial control_ref so Master continues the curve
         geometry_msgs::msg::Vector3 ref;
@@ -1285,11 +1320,8 @@ public:
         // draw_lanes_dim already set center_lines from last known polynomials
         distance_center = center_cam - center_lines;
 
-        // Legacy angle (for old interface)
-        float target = 90.0f;
-        float inertial_angle = last_good_angle_ * (1.0f - blend)
-                             + target * blend;
-        angle = (int)std::clamp(inertial_angle, 45.0f, 135.0f);
+        // Legacy angle (for old interface) — keep last good angle
+        angle = (int)std::clamp(last_good_angle_, 45.0f, 135.0f);
 
         // Visual indicators
         putText(img, "INERTIAL NAV", Point(10, img.rows - 20),
@@ -1414,10 +1446,12 @@ public:
         float avg_p2 = 0.5f * (dl[2] + dr[2]);
         float curvature = std::clamp(-avg_p2 / 0.003f, -1.0f, 1.0f);
 
-        // Save for inertial fallback
+        // Save for inertial fallback — EMA smooths out noise jumps
+        // Real curve: heading consistently changes → EMA follows
+        // Noise: heading jumps one frame → EMA barely moves
         last_cte_ = cte;
-        last_heading_ = heading_error;
-        last_curvature_ = curvature;
+        last_heading_ = 0.4f * heading_error + 0.6f * last_heading_;
+        last_curvature_ = 0.4f * curvature + 0.6f * last_curvature_;
 
         geometry_msgs::msg::Vector3 ref;
         ref.x = cte;
