@@ -71,9 +71,33 @@ h1 { color: #58a6ff; font-size: 1.1em; padding: 10px 0 5px; }
 .status { font-size: 0.85em; color: #3fb950; margin-top: 8px; min-height: 1.4em;
           padding: 4px 8px; border-radius: 4px; text-align: center; font-weight: bold; }
 .status.show { background: #161b22; border: 1px solid #30363d; }
+
+/* Toggle switch */
+.toggle-bar { width: 100%; max-width: 1100px; padding: 0 10px; margin-bottom: 8px; }
+.toggle-box { background: #161b22; border: 1px solid #30363d; border-radius: 6px;
+              padding: 10px 16px; display: flex; align-items: center; gap: 12px; }
+.toggle-label { font-size: 0.9em; color: #8b949e; font-weight: bold; }
+.toggle-label.active { color: #3fb950; }
+.toggle { position: relative; width: 48px; height: 26px; cursor: pointer; }
+.toggle input { opacity: 0; width: 0; height: 0; }
+.toggle .tslider { position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+                  background: #da3633; border-radius: 13px; transition: 0.3s; }
+.toggle .tslider:before { content: ''; position: absolute; width: 20px; height: 20px;
+    left: 3px; bottom: 3px; background: #fff; border-radius: 50%; transition: 0.3s; }
+.toggle input:checked + .tslider { background: #238636; }
+.toggle input:checked + .tslider:before { transform: translateX(22px); }
 </style></head>
 <body>
 <h1>APEX Lane Detection</h1>
+<div class="toggle-bar">
+  <div class="toggle-box">
+    <span class="toggle-label" id="procLabel">PROCESSING OFF</span>
+    <label class="toggle">
+      <input type="checkbox" id="procToggle" onchange="toggleProcessing(this.checked)">
+      <span class="tslider"></span>
+    </label>
+  </div>
+</div>
 <div class="container">
   <div class="video-panel">
     <img src="/stream" alt="Lane Detection Stream" />
@@ -112,11 +136,11 @@ h1 { color: #58a6ff; font-size: 1.1em; padding: 10px 0 5px; }
 
     <div class="section-label">Robustness</div>
     <div class="param-group">
-      <label>Max Curvature Radius (px) <span class="val" id="v_max_curvature_radius">80.0</span></label>
+      <label>Max Curvature Radius (px) <span class="val" id="v_max_curvature_radius">50.0</span></label>
       <div class="slider-row">
-        <input type="range" id="max_curvature_radius" min="20" max="200" step="5" value="80"
+        <input type="range" id="max_curvature_radius" min="20" max="200" step="5" value="50"
                oninput="updateParam(this, 'max_curvature_radius', 'double')">
-        <input type="number" id="n_max_curvature_radius" min="20" max="200" step="5" value="80"
+        <input type="number" id="n_max_curvature_radius" min="20" max="200" step="5" value="50"
                onchange="syncParam('max_curvature_radius', this.value, 'double')">
       </div>
     </div>
@@ -324,6 +348,23 @@ h1 { color: #58a6ff; font-size: 1.1em; padding: 10px 0 5px; }
 
 <script>
 let debounceTimers = {};
+
+function toggleProcessing(enabled) {
+  let label = document.getElementById('procLabel');
+  fetch('/toggle_processing', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({enabled: enabled})
+  })
+  .then(r => r.json())
+  .then(d => {
+    if (d.ok) {
+      label.textContent = enabled ? 'PROCESSING ON' : 'PROCESSING OFF';
+      label.className = 'toggle-label' + (enabled ? ' active' : '');
+    }
+  })
+  .catch(() => { label.textContent = 'ERROR'; });
+}
 
 function syncParam(name, value, type) {
   let slider = document.getElementById(name);
@@ -547,6 +588,22 @@ class MJPEGHandler(BaseHTTPRequestHandler):
                 self.send_header('Content-Type', 'application/json')
                 self.end_headers()
                 self.wfile.write(json.dumps({'ok': False, 'error': str(e)}).encode())
+        elif self.path == '/toggle_processing':
+            length = int(self.headers.get('Content-Length', 0))
+            body = self.rfile.read(length)
+            try:
+                data = json.loads(body)
+                ok, msg = ros_node.set_remote_param(
+                    'processing_enabled', data.get('enabled', False), 'bool')
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps({'ok': ok, 'message': msg}).encode())
+            except Exception as e:
+                self.send_response(400)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps({'ok': False, 'error': str(e)}).encode())
         elif self.path == '/restart_camera':
             # Clear frozen frame immediately and run restart in background
             global latest_frame
@@ -623,7 +680,7 @@ class WebVideoNode(Node):
             'persp_bot_y_pct': 95,
             'center_offset_px': 24,
             # New params
-            'max_curvature_radius': 80.0,
+            'max_curvature_radius': 50.0,
             'use_color_filter': 1,
             'sat_max_white': 60,
             'recovery_blend_frames': 10,
@@ -686,6 +743,7 @@ class WebVideoNode(Node):
             'max_curvature_radius', 'use_color_filter', 'sat_max_white',
             'recovery_blend_frames', 'max_inertial_frames',
             'inertial_straighten_rate', 'save_lane_width',
+            'processing_enabled',
         }
         if name not in allowed:
             return False, f'Unknown param: {name}'
