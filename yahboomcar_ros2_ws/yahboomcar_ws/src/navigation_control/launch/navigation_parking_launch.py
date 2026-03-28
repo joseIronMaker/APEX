@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""
+navigation_parking_launch.py
+
+Launches the full lane-following + parking pipeline:
+  1. Lane detection (C++) — camera processing, publishes control signals
+  2. Object detection (C++) — LiDAR clustering, publishes /obstacle_summary + /obstacle_zones
+  3. Master parking (C++) — lane following + parking state machine
+  4. Parking server (Python) — web UI on port 8085
+  5. Camera watchdog
+
+Web: port 8085 — both MJPEG streams + parking tuning.
+
+Prerequisites:
+  - Camera must be running (ros2 launch yahboomcar_depth camera_app.launch.py)
+  - LiDAR must be running (ros2 launch sllidar_ros2 sllidar_c1_launch.py)
+  - Chassis driver must be running (ros2 run yahboomcar_bringup Ackman_driver_A1)
+"""
+
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, ExecuteProcess
+from launch.conditions import IfCondition
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+from ament_index_python.packages import get_package_share_directory
+import os
+
+
+def generate_launch_description():
+    enable_web_view = LaunchConfiguration('web', default='true')
+    headless = LaunchConfiguration('headless', default='true')
+
+    ctrl_pkg_dir = get_package_share_directory('navigation_control')
+
+    parking_script = os.path.join(ctrl_pkg_dir, 'scripts', 'parking_server.py')
+    camera_watchdog_script = os.path.join(ctrl_pkg_dir, 'scripts', 'camera_watchdog.py')
+
+    return LaunchDescription([
+        DeclareLaunchArgument('web', default_value='true',
+            description='Enable web server (port 8085)'),
+        DeclareLaunchArgument('headless', default_value='true',
+            description='Run without GUI windows'),
+
+        # --- Perception: Lane detection ---
+        Node(
+            package='lane_detection',
+            executable='image_subscriber',
+            name='line_detection',
+            parameters=[{
+                'enable_web_view': enable_web_view,
+                'headless': headless,
+            }],
+            output='screen'),
+
+        # --- Perception: Object detection (LiDAR) ---
+        Node(
+            package='object_detection',
+            executable='object_detection_pcl',
+            name='object_detection_pcl',
+            parameters=[{
+                'enable_web_view': enable_web_view,
+                'headless': headless,
+            }],
+            output='screen'),
+
+        # --- Control: Master parking ---
+        Node(
+            package='navigation_control',
+            executable='master_parking',
+            name='master_parking',
+            parameters=[{
+                'kp_cte': 0.85,
+                'kp_heading': 0.6,
+                'kff': 0.2,
+                'max_speed': 0.22,
+                'kv_curve': 0.85,
+                'max_angular': 1.0,
+                'enabled': False,
+                'min_gap': 0.30,
+                'target_front_dist': 0.14,
+                'approach_speed': 0.15,
+                'k_approach': 0.6,
+                'k_center': 0.5,
+                'scan_dist_min': 0.12,
+                'scan_dist_max': 0.80,
+                'gap_confirm_frames': 3,
+                'max_park_time': 12.0,
+            }],
+            output='screen'),
+
+        # --- Web UI: parking tuning (port 8085) ---
+        ExecuteProcess(
+            cmd=['python3', parking_script],
+            condition=IfCondition(enable_web_view),
+            output='screen'),
+
+        # --- Watchdog: auto-restart camera ---
+        ExecuteProcess(
+            cmd=['python3', camera_watchdog_script],
+            output='screen'),
+    ])
