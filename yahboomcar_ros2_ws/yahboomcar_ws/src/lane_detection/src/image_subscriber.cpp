@@ -959,6 +959,32 @@ public:
             lane_width_px_ = hist_width;
         }
 
+        int consec_bad_left = 0, consec_bad_right = 0;
+
+        // Perpendicular dispersion: mini linear regression per window.
+        // Real line: points align tightly (perp stddev <8px).
+        // Noise: points scattered (perp stddev >8px).
+        auto perp_dispersion = [](const std::vector<Point>& pts, int n) -> float {
+            if (n < 3) return 999.0f;
+            float sr = 0, sc = 0, srr = 0, src = 0;
+            for (auto& p : pts) {
+                float r = (float)p.x, c = (float)p.y;
+                sr += r; sc += c; srr += r*r; src += r*c;
+            }
+            float fn = (float)n;
+            float denom = fn * srr - sr * sr;
+            float b = (denom > 1e-6f) ? (fn * src - sr * sc) / denom : 0.0f;
+            float a = (sc - b * sr) / fn;
+            float inv_len = 1.0f / std::sqrt(1.0f + b * b);
+            float var = 0;
+            for (auto& p : pts) {
+                float d = ((float)p.y - a - b * (float)p.x) * inv_len;
+                var += d * d;
+            }
+            return std::sqrt(var / fn);
+        };
+        float max_disp = 8.0f;
+
         for (int window = 0; window < nwindows; window++) {
             int win_y_low  = img.rows - (window + 1) * window_height;
             int win_y_high = img.rows - window * window_height;
@@ -997,15 +1023,24 @@ public:
                 }
             }
 
-            // Solo agregar puntos al polinomio si hay suficientes (línea real)
-            if (count_left >= minpix) {
+            // Only add points if enough AND they align (low perpendicular dispersion)
+            if (count_left >= minpix && perp_dispersion(tmp_left, count_left) <= max_disp) {
                 left_points.insert(left_points.end(), tmp_left.begin(), tmp_left.end());
                 leftx_current = mean_leftx / count_left;
+                consec_bad_left = 0;
+            } else {
+                consec_bad_left++;
             }
-            if (count_right >= minpix) {
+            if (count_right >= minpix && perp_dispersion(tmp_right, count_right) <= max_disp) {
                 right_points.insert(right_points.end(), tmp_right.begin(), tmp_right.end());
                 rightx_current = mean_rightx / count_right;
+                consec_bad_right = 0;
+            } else {
+                consec_bad_right++;
             }
+            // >2 consecutive bad windows = noise, discard all collected points
+            if (consec_bad_left > 2) left_points.clear();
+            if (consec_bad_right > 2) right_points.clear();
         }
     }
 

@@ -108,7 +108,7 @@ private:
     }
     void go(ParkState s){
         RCLCPP_INFO(get_logger(),"%s->%s",S(st_),S(s));st_=s;t0_=steady_clock::now();
-        if(s==ParkState::TURNING){kp_=0;heading_acc_=0;pt0_=steady_clock::now();}
+        if(s==ParkState::TURNING){kp_=0;pt0_=steady_clock::now();}
         if(s==ParkState::ENTERING){ep_=0;pt0_=steady_clock::now();}
     }
     double dt()const{return duration_cast<milliseconds>(steady_clock::now()-t0_).count()/1000.0;}
@@ -168,51 +168,52 @@ private:
         if(dt()>12.0){RCLCPP_WARN(get_logger(),"ALIGN timeout");st_=ParkState::SCANNING;gc_=0;}
     }
 
-    // ── TURNING: K-turn (3-point turn) in the lane ──
-    // kp_=0: forward+right, kp_=1: stop, kp_=2: reverse+left, kp_=3: stop
+    // ── TURNING: K-turn with FIXED TIMED phases (AVIM technique) ──
+    // No heading estimation — calibrate td_ (turn_duration) on the robot.
+    // Phase 0: forward + right steer for td_*0.4 s
+    // Phase 1: brief stop 0.3s
+    // Phase 2: reverse + left steer for td_*0.3 s
+    // Phase 3: brief stop 0.3s
+    // One cycle only. td_ controls total rotation (tune on hardware).
     void doTurn(){
         double t=dt();
         double pt=duration_cast<milliseconds>(steady_clock::now()-pt0_).count()/1000.0;
-        double steer = 0.35;  // moderate steer for K-turn
 
-        if(heading_acc_ >= M_PI/2.0){
-            // Done! ~90° accumulated
-            stp();
-            RCLCPP_INFO(get_logger(),"K-turn done! heading=%.0f° cycles=%d",
-                heading_acc_*180/M_PI, kp_/4+1);
-            go(ParkState::ENTERING);
-            return;
-        }
-        if(t>20.0){
+        if(t>td_+5.0){
             RCLCPP_WARN(get_logger(),"K-turn timeout");
-            go(ParkState::ENTERING);
-            return;
+            stp(); go(ParkState::ENTERING); return;
         }
 
-        switch(kp_%4){
+        double fwd_t = td_ * 0.4;   // forward phase duration
+        double rev_t = td_ * 0.3;   // reverse phase duration
+        double pause = 0.3;
+
+        switch(kp_){
             case 0: // Forward + right steer
-                pub(as_, -steer);
-                heading_acc_ += steer * 0.05;  // accumulate heading change per tick
-                if(pt>0.8){
+                pub(as_, -ts_);
+                if(pt >= fwd_t){
                     stp(); kp_++; pt0_=steady_clock::now();
-                    RCLCPP_INFO(get_logger(),"KT fwd done: heading=%.0f°",heading_acc_*180/M_PI);
+                    RCLCPP_INFO(get_logger(),"KT fwd done (%.1fs)", pt);
                 }
                 break;
             case 1: // Brief stop
                 stp();
-                if(pt>0.3){ kp_++; pt0_=steady_clock::now(); }
+                if(pt >= pause){ kp_++; pt0_=steady_clock::now(); }
                 break;
-            case 2: // Reverse + left steer (heading continues CW)
-                pub(-as_, steer);
-                heading_acc_ += steer * 0.05;  // reverse+left = same CW heading change
-                if(pt>0.6){
+            case 2: // Reverse + left steer
+                pub(-as_, ts_);
+                if(pt >= rev_t){
                     stp(); kp_++; pt0_=steady_clock::now();
-                    RCLCPP_INFO(get_logger(),"KT rev done: heading=%.0f°",heading_acc_*180/M_PI);
+                    RCLCPP_INFO(get_logger(),"KT rev done (%.1fs)", pt);
                 }
                 break;
-            case 3: // Brief stop
+            case 3: // Brief stop, then done
                 stp();
-                if(pt>0.3){ kp_++; pt0_=steady_clock::now(); }
+                if(pt >= pause){
+                    RCLCPP_INFO(get_logger(),"K-turn complete! fwd=%.1f rev=%.1f steer=%.2f",
+                        fwd_t, rev_t, ts_);
+                    go(ParkState::ENTERING);
+                }
                 break;
         }
     }
@@ -300,8 +301,7 @@ private:
     int gc_=0;
     double align_dist_=0, dist_traveled_=0, gap_gy_=0;
     // K-turn state
-    int kp_=0;  // K-turn phase (0=fwd, 1=stop, 2=rev, 3=stop, repeats)
-    double heading_acc_=0;  // accumulated heading change (radians)
+    int kp_=0;  // K-turn phase (0=fwd, 1=stop, 2=rev, 3=done)
     // Enter state
     int ep_=0;
     steady_clock::time_point pt0_;

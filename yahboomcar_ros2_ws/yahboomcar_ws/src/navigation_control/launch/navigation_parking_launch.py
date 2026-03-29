@@ -52,12 +52,19 @@ def generate_launch_description():
             }],
             output='screen'),
 
-        # --- Perception: Object detection (LiDAR) ---
+        # --- Perception: Object detection PARKING (short-range + temporal filter) ---
         Node(
             package='object_detection',
-            executable='object_detection_pcl',
-            name='object_detection_pcl',
+            executable='object_detection_parking',
+            name='object_detection_parking',
             parameters=[{
+                'range_max': 1.0,
+                'range_min': 0.08,
+                'cluster_tolerance': 0.08,
+                'min_cluster_size': 3,
+                'persist_window': 5,
+                'persist_min': 2,
+                'persist_radius': 0.06,
                 'enable_web_view': enable_web_view,
                 'headless': headless,
             }],

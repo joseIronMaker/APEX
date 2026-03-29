@@ -52,9 +52,25 @@ target_link_libraries(object_detection_pcl
   ${OpenCV_LIBS}
 )
 
+add_executable(object_detection_parking src/object_detection_parking.cpp)
+ament_target_dependencies(object_detection_parking
+  rclcpp
+  sensor_msgs
+  geometry_msgs
+  std_msgs
+  pcl_conversions
+  cv_bridge
+  image_transport
+)
+target_link_libraries(object_detection_parking
+  ${PCL_LIBRARIES}
+  ${OpenCV_LIBS}
+)
+
 install(TARGETS
   object_detection
   object_detection_pcl
+  object_detection_parking
   DESTINATION lib/${PROJECT_NAME}
 )
 
