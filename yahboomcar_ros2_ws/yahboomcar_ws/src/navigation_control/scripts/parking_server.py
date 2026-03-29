@@ -241,14 +241,14 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   </div>
 
   <div class="param-group">
-    <label>Turn Duration (s) <span class="val" id="v_turn_duration">2.00</span></label>
+    <label>Turn Duration (s) <span class="val" id="v_turn_duration">8.00</span></label>
     <div class="slider-row">
-      <input type="range" id="turn_duration" min="0.5" max="5.0" step="0.1" value="2.00"
+      <input type="range" id="turn_duration" min="0.5" max="10.0" step="0.1" value="8.00"
              oninput="updateParam(this,'turn_duration')">
-      <input type="number" id="n_turn_duration" min="0.5" max="5.0" step="0.1" value="2.00"
+      <input type="number" id="n_turn_duration" min="0.5" max="10.0" step="0.1" value="8.00"
              onchange="syncParam('turn_duration',this.value)">
     </div>
-    <div class="hint">Segundos del giro open-loop a la derecha</div>
+    <div class="hint">Cap maximo del giro geometrico (s)</div>
   </div>
 
   <div class="param-group">
@@ -553,7 +553,7 @@ class ParkingServerNode(Node):
         self.nav_enabled = False
         self._param_cache = {
             'min_gap': 0.20, 'target_front_dist': 0.14, 'approach_speed': 0.12,
-            'turn_steer': 0.70, 'turn_duration': 6.0, 'align_angle': 95.0,
+            'turn_steer': 0.70, 'turn_duration': 8.0, 'align_angle': 95.0,
             'k_center': 0.80, 'scan_dist_max': 0.85, 'max_speed': 0.18,
         }
 
