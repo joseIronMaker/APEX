@@ -19,7 +19,6 @@
 #include <cmath>
 #include <vector>
 #include <algorithm>
-#include <mutex>
 
 using namespace std::chrono;
 
@@ -40,31 +39,31 @@ public:
         declare_parameter("kff",0.2); declare_parameter("max_speed",0.22);
         declare_parameter("kv_curve",0.85); declare_parameter("max_angular",1.0);
         declare_parameter("enabled",false);
-        declare_parameter("min_gap",0.30);
+        declare_parameter("min_gap",0.20);
         declare_parameter("target_front_dist",0.14);
         declare_parameter("approach_speed",0.12);
         declare_parameter("turn_steer",0.7);        // max turn steer (cap)
-        declare_parameter("turn_duration",4.0);      // max turn duration (cap)
+        declare_parameter("turn_duration",6.0);      // max turn duration (cap)
         declare_parameter("align_angle",95.0);       // not used for trigger anymore, kept for UI
         declare_parameter("k_center",0.8);
-        declare_parameter("scan_dist_min",0.12);
-        declare_parameter("scan_dist_max",0.80);
-        declare_parameter("gap_confirm_frames",3);
+        declare_parameter("scan_dist_min",0.15);
+        declare_parameter("scan_dist_max",0.85);
+        declare_parameter("gap_confirm_frames",2);
         declare_parameter("max_entry_time",8.0);
         load();
 
         cmd_pub_=create_publisher<geometry_msgs::msg::Twist>("/cmd_vel",10);
         st_pub_=create_publisher<std_msgs::msg::UInt8>("/master_parking/state",10);
-        create_subscription<geometry_msgs::msg::Vector3>("/lane_detection/control_ref",10,
+        sub1_=create_subscription<geometry_msgs::msg::Vector3>("/lane_detection/control_ref",10,
             [this](const geometry_msgs::msg::Vector3::SharedPtr m){cte_=m->x;hd_=m->y;cv_=m->z;});
-        create_subscription<std_msgs::msg::UInt8>("/lane_detection/lane_state",10,
+        sub2_=create_subscription<std_msgs::msg::UInt8>("/lane_detection/lane_state",10,
             [this](const std_msgs::msg::UInt8::SharedPtr m){ls_=m->data;});
-        create_subscription<std_msgs::msg::Float32>("/lane_detection/confidence",10,
+        sub3_=create_subscription<std_msgs::msg::Float32>("/lane_detection/confidence",10,
             [this](const std_msgs::msg::Float32::SharedPtr m){cf_=m->data;});
-        create_subscription<geometry_msgs::msg::Vector3>("/obstacle_summary",10,
+        sub4_=create_subscription<geometry_msgs::msg::Vector3>("/obstacle_summary",10,
             [this](const geometry_msgs::msg::Vector3::SharedPtr m){fd_=m->x;ld_=m->y;rd_=m->z;});
-        create_subscription<std_msgs::msg::Float32MultiArray>("/obstacle_zones",10,
-            [this](const std_msgs::msg::Float32MultiArray::SharedPtr m){std::lock_guard<std::mutex> l(zm_);zd_=m->data;});
+        sub5_=create_subscription<std_msgs::msg::Float32MultiArray>("/obstacle_zones",10,
+            [this](const std_msgs::msg::Float32MultiArray::SharedPtr m){zd_=m->data;});
         pcb_=add_on_set_parameters_callback([this](const std::vector<rclcpp::Parameter>&ps){
             for(auto&p:ps){auto&n=p.get_name();
                 if(n=="kp_cte")kpc_=p.as_double();else if(n=="kp_heading")kph_=p.as_double();
@@ -112,6 +111,11 @@ private:
     // ── SCANNING ──
     void doScan(){
         auto o=rObjs();
+        // Debug: log every 2s regardless
+        if(it_%40==0){
+            RCLCPP_INFO(get_logger(),"DBG zd_sz=%zu rObjs=%zu sdmn=%.2f sdmx=%.2f",
+                zd_.size(), o.size(), sdmn_, sdmx_);
+        }
         if(!o.empty()) laneSlow(); else {laneFull();gc_=0;return;}
         if(it_%10==0){
             std::string s="SCAN "+std::to_string(o.size())+":";
@@ -122,7 +126,11 @@ private:
         std::sort(o.begin(),o.end(),[](auto&a,auto&b){return a.a>b.a;});
         for(size_t i=0;i+1<o.size();i++){
             double g=gapDist(o[i],o[i+1]);
-            if(g>=mg_){
+            // Near object must be close and roughly perpendicular (85°-125°)
+            // Far object just needs gap >= min_gap (robot fits between them)
+            double near_d=std::min(o[i].d,o[i+1].d);
+            float near_a=(o[i].d<o[i+1].d)?o[i].a:o[i+1].a;
+            if(g>=mg_ && near_d>=0.25 && near_d<=0.55 && near_a>=95.0f && near_a<=130.0f){
                 gc_++;
                 if(gc_>=gcf_){
                     // Compute gap center in Cartesian
@@ -131,9 +139,9 @@ private:
                     double xr=-o[i+1].d*cos(ar), yr=o[i+1].d*sin(ar); // rear obj
                     double gx=(xf+xr)/2, gy=(yf+yr)/2;  // gap center: forward, right
 
-                    // Geometric 90° arc: R = gy, forward_before_turn = gx - gy
+                    // Geometric 75° arc: shorter turn to avoid clipping second object
                     align_dist_ = std::max(0.0, gx - gy);
-                    double R = std::max(0.10, gy);  // turn radius = lateral distance
+                    double R = std::max(0.10, gy + 0.05);  // slightly wider arc
                     comp_steer_ = std::clamp(as_ / R, 0.2, (double)ts_);  // ω = v/R
                     comp_turn_t_ = std::clamp((M_PI/2.0) / comp_steer_, 0.5, (double)td_);
                     dist_traveled_ = 0;
@@ -161,25 +169,35 @@ private:
         if(dt()>8.0){RCLCPP_WARN(get_logger(),"ALIGN timeout");st_=ParkState::SCANNING;gc_=0;}
     }
 
-    // ── TURNING: computed arc ──
+    // ── TURNING: constant arc ──
     void doTurn(){
-        if(dt()<comp_turn_t_){
-            pub(as_, -comp_steer_);  // right turn
+        double t=dt();
+        if(t<comp_turn_t_){
+            pub(as_, -comp_steer_);
         } else {
-            RCLCPP_INFO(get_logger(),"Turn done %.2fs steer=%.2f",dt(),comp_steer_);
+            RCLCPP_INFO(get_logger(),"Turn done %.2fs steer=%.2f",t,comp_steer_);
             go(ParkState::ENTERING);
         }
         if(fd_<0.08){RCLCPP_WARN(get_logger(),"Emergency!");stp();go(ParkState::PARKED);}
     }
 
-    // ── ENTERING ──
+    // ── ENTERING: forward with centering, reverse if too close to a side ──
     void doEnter(){
         double t=dt();
-        bool in=(ld_<0.6&&rd_<0.6);
+        bool in=(ld_<0.8&&rd_<0.8);
         if(fd_<=tfd_){RCLCPP_INFO(get_logger(),"PARKED box! F=%.3f",fd_);go(ParkState::PARKED);return;}
-        if(in&&fd_>2.0&&t>2.0){RCLCPP_INFO(get_logger(),"PARKED gap! L=%.3f R=%.3f",ld_,rd_);go(ParkState::PARKED);return;}
+        if(in&&fd_>2.0&&t>3.0){RCLCPP_INFO(get_logger(),"PARKED gap! L=%.3f R=%.3f",ld_,rd_);go(ParkState::PARKED);return;}
         if(fd_<0.08){go(ParkState::PARKED);return;}
         if(t>met_){RCLCPP_INFO(get_logger(),"Entry timeout");go(ParkState::PARKED);return;}
+
+        // If too close to one side, reverse briefly and steer away
+        if(in && (ld_<0.15 || rd_<0.15)){
+            double rev_steer = (ld_<rd_) ? -0.3 : 0.3;  // steer away from close side
+            pub(-as_*0.5, rev_steer);
+            if(it_%10==0)RCLCPP_INFO(get_logger(),"ENTER REV: L=%.3f R=%.3f s=%.2f t=%.1f",ld_,rd_,rev_steer,t);
+            return;
+        }
+
         double s=0;
         if(in) s=kc_*(ld_-rd_);
         s=std::clamp(s,-ma_*0.4,ma_*0.4);
@@ -204,7 +222,7 @@ private:
 
     // ── Helpers ──
     std::vector<RObj> rObjs(){
-        std::lock_guard<std::mutex> l(zm_); std::vector<RObj> o;
+        std::vector<RObj> o;
         for(size_t i=0;i<zd_.size()/8;i++){
             float d=zd_[i*8],a=zd_[i*8+1];int z=(int)zd_[i*8+2];
             if(z==0&&d>=sdmn_&&d<=sdmx_) o.push_back({d,a});
@@ -220,6 +238,10 @@ private:
     // Members
     rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_pub_;
     rclcpp::Publisher<std_msgs::msg::UInt8>::SharedPtr st_pub_;
+    rclcpp::Subscription<geometry_msgs::msg::Vector3>::SharedPtr sub1_,sub4_;
+    rclcpp::Subscription<std_msgs::msg::UInt8>::SharedPtr sub2_;
+    rclcpp::Subscription<std_msgs::msg::Float32>::SharedPtr sub3_;
+    rclcpp::Subscription<std_msgs::msg::Float32MultiArray>::SharedPtr sub5_;
     rclcpp::TimerBase::SharedPtr timer_;
     OnSetParametersCallbackHandle::SharedPtr pcb_;
     ParkState st_=ParkState::SCANNING;
@@ -227,7 +249,7 @@ private:
     int it_=0;
     double cte_=0,hd_=0,cv_=0; uint8_t ls_=2; float cf_=0;
     double fd_=999,ld_=999,rd_=999;
-    std::vector<float> zd_; std::mutex zm_;
+    std::vector<float> zd_;
     int gc_=0;
     // Computed geometric values
     double align_dist_=0, comp_steer_=0, comp_turn_t_=0, dist_traveled_=0;
