@@ -58,7 +58,7 @@ def generate_launch_description():
             executable='object_detection_parking',
             name='object_detection_parking',
             parameters=[{
-                'range_max': 1.0,
+                'range_max': 2.0,
                 'range_min': 0.08,
                 'cluster_tolerance': 0.08,
                 'min_cluster_size': 3,

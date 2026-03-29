@@ -88,8 +88,8 @@ private:
 public:
     ObjectDetectionParking() : Node("object_detection_parking")
     {
-        // Reduced range for parking (covers scan_dist_max=0.85 with margin)
-        declare_parameter("range_max", 1.0);
+        // Same range as object_detection_pcl — needed for front obstacle detection
+        declare_parameter("range_max", 2.0);
         declare_parameter("range_min", 0.08);
         declare_parameter("initial_angle", 70.0);
         declare_parameter("end_angle", 290.0);
