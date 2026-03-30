@@ -285,11 +285,11 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   </div>
 
   <div class="param-group">
-    <label>Max Speed (m/s) <span class="val" id="v_max_speed">0.22</span></label>
+    <label>Max Speed (m/s) <span class="val" id="v_max_speed">0.18</span></label>
     <div class="slider-row">
-      <input type="range" id="max_speed" min="0.05" max="0.35" step="0.01" value="0.22"
+      <input type="range" id="max_speed" min="0.05" max="0.35" step="0.01" value="0.18"
              oninput="updateParam(this,'max_speed')">
-      <input type="number" id="n_max_speed" min="0.05" max="0.35" step="0.01" value="0.22"
+      <input type="number" id="n_max_speed" min="0.05" max="0.35" step="0.01" value="0.18"
              onchange="syncParam('max_speed',this.value)">
     </div>
     <div class="hint">Velocidad en recta durante lane following</div>

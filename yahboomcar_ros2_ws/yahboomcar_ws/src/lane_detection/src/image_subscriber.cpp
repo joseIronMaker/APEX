@@ -6,6 +6,7 @@
 #include <vector>
 #include <algorithm>
 #include <numeric>
+#include <atomic>
 
 // ROS 2 Headers
 #include <rclcpp/rclcpp.hpp>
@@ -49,6 +50,7 @@ private:
     bool enable_web_view_;
     bool headless_;
     bool processing_enabled_;
+    std::atomic<bool> processing_busy_{false};
 
     std_msgs::msg::Int16 center_message;
     std_msgs::msg::UInt8 angle_line_message;
@@ -242,9 +244,11 @@ public:
             RCLCPP_INFO(this->get_logger(), "Web view ENABLED");
         }
 
-        // Subscriber
+        // Subscriber — BestEffort + KeepLast(1) to avoid backpressure on camera
+        auto sensor_qos = rclcpp::SensorDataQoS();
+        sensor_qos.keep_last(1);
         image_sub_ = this->create_subscription<sensor_msgs::msg::Image>(
-            "/ascamera_hp60c/camera_publisher/rgb0/image", 10,
+            "/ascamera_hp60c/camera_publisher/rgb0/image", sensor_qos,
             std::bind(&LineDetection::LineDetectionCb, this, _1));
 
         if (!headless_) {
@@ -389,6 +393,9 @@ public:
     // ============================================================
     void LineDetectionCb(const sensor_msgs::msg::Image::SharedPtr msg) {
         if (!processing_enabled_) return;
+        // Frame throttle: skip if still processing previous frame
+        if (processing_busy_) return;
+        processing_busy_ = true;
         set_start_time();
         cv_bridge::CvImagePtr cv_ptr;
         try {
@@ -573,6 +580,7 @@ public:
         set_end_time();
         fps = FPS_subscriber();
         RCLCPP_INFO(this->get_logger(), "[FPS]: %i ", fps);
+        processing_busy_ = false;
     }
 
     // ============================================================

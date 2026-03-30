@@ -76,9 +76,9 @@ def generate_launch_description():
             executable='master_parking',
             name='master_parking',
             parameters=[{
-                'kp_cte': 0.85,
-                'kp_heading': 0.6,
-                'kff': 0.2,
+                'kp_cte': 1.15,
+                'kp_heading': 0.35,
+                'kff': 0.0,
                 'max_speed': 0.18,
                 'kv_curve': 0.85,
                 'max_angular': 1.0,

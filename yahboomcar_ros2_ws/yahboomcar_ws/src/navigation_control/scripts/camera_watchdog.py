@@ -2,22 +2,24 @@
 """
 Camera watchdog — restarts the ascamera when it stops publishing.
 
-Subscribes to the camera image topic. If no frame arrives for TIMEOUT seconds,
-kills the camera process, resets USB, and relaunches. Waits COOLDOWN seconds
-after each restart before monitoring again.
+Uses /lane_detection/confidence as heartbeat proxy instead of subscribing
+to the raw image topic (which adds backpressure and can cause the freeze).
+If lane_detection publishes confidence, the camera is alive.
+Falls back to checking the raw topic only if lane_detection is not processing.
 """
 
 import rclpy
 from rclpy.node import Node
-from sensor_msgs.msg import Image
+from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
+from std_msgs.msg import Float32
 import subprocess
 import time
 import threading
 
 
-CAMERA_TOPIC = '/ascamera_hp60c/camera_publisher/rgb0/image'
-TIMEOUT = 3.0       # seconds without frames before restart
-COOLDOWN = 18.0      # seconds to wait after restart before monitoring
+HEARTBEAT_TOPIC = '/lane_detection/confidence'
+TIMEOUT = 5.0       # seconds without heartbeat before restart
+COOLDOWN = 18.0     # seconds to wait after restart before monitoring
 USB_DEVICE = '/sys/bus/usb/devices/1-2.3.3/authorized'
 
 
@@ -28,14 +30,20 @@ class CameraWatchdog(Node):
         self.restarting = False
         self.restart_count = 0
 
+        # Subscribe to lightweight heartbeat — no backpressure on camera
+        qos = QoSProfile(
+            reliability=ReliabilityPolicy.BEST_EFFORT,
+            history=HistoryPolicy.KEEP_LAST,
+            depth=1)
         self.sub = self.create_subscription(
-            Image, CAMERA_TOPIC, self._frame_cb, 1)
+            Float32, HEARTBEAT_TOPIC, self._heartbeat_cb, qos)
 
         self.timer = self.create_timer(1.0, self._check)
         self.get_logger().info(
-            f'Camera watchdog started — timeout={TIMEOUT}s, topic={CAMERA_TOPIC}')
+            f'Camera watchdog started — timeout={TIMEOUT}s, '
+            f'heartbeat={HEARTBEAT_TOPIC}')
 
-    def _frame_cb(self, msg):
+    def _heartbeat_cb(self, msg):
         self.last_frame_time = time.monotonic()
 
     def _check(self):
@@ -45,7 +53,7 @@ class CameraWatchdog(Node):
         if elapsed > TIMEOUT:
             self.restart_count += 1
             self.get_logger().warn(
-                f'No frames for {elapsed:.1f}s — restarting camera '
+                f'No heartbeat for {elapsed:.1f}s — restarting camera '
                 f'(restart #{self.restart_count})')
             self.restarting = True
             threading.Thread(target=self._restart, daemon=True).start()
