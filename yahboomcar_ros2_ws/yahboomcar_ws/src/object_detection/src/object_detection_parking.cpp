@@ -94,7 +94,7 @@ public:
         declare_parameter("initial_angle", 70.0);
         declare_parameter("end_angle", 290.0);
 
-        declare_parameter("cluster_tolerance", 0.08);
+        declare_parameter("cluster_tolerance", 0.01);
         declare_parameter("min_cluster_size", 3);
         declare_parameter("max_cluster_size", 5000);
 

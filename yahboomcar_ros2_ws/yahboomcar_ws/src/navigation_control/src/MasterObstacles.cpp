@@ -79,6 +79,7 @@ private:
     double kp_heading_;
     double kff_;
     double max_speed_;
+    double min_speed_;
     double kv_curve_;
     double max_angular_;
 
@@ -109,7 +110,8 @@ public:
         this->declare_parameter("kp_cte", 1.15);
         this->declare_parameter("kp_heading", 0.35);
         this->declare_parameter("kff", 0.0);
-        this->declare_parameter("max_speed", 0.18);
+        this->declare_parameter("max_speed", 0.25);
+        this->declare_parameter("min_speed", 0.08);
         this->declare_parameter("kv_curve", 0.85);
         this->declare_parameter("max_angular", 1.0);
         this->declare_parameter("enabled", false);
@@ -184,6 +186,7 @@ private:
         kp_heading_ = this->get_parameter("kp_heading").as_double();
         kff_ = this->get_parameter("kff").as_double();
         max_speed_ = this->get_parameter("max_speed").as_double();
+        min_speed_ = this->get_parameter("min_speed").as_double();
         kv_curve_ = this->get_parameter("kv_curve").as_double();
         max_angular_ = this->get_parameter("max_angular").as_double();
         enabled_ = this->get_parameter("enabled").as_bool();
@@ -208,6 +211,7 @@ private:
             else if (name == "kp_heading") kp_heading_ = p.as_double();
             else if (name == "kff") kff_ = p.as_double();
             else if (name == "max_speed") max_speed_ = p.as_double();
+            else if (name == "min_speed") min_speed_ = p.as_double();
             else if (name == "kv_curve") kv_curve_ = p.as_double();
             else if (name == "max_angular") max_angular_ = p.as_double();
             else if (name == "enabled") {
@@ -491,6 +495,7 @@ private:
             speed *= (1.0 - kv_curve_ * std::abs(curvature_));
             if (lane_state_ == 2) speed *= 0.6;
             else if (lane_state_ == 3) speed *= 0.8;
+            speed = std::max(min_speed_, speed);
             break;
 
         case DriveState::SLOWING:

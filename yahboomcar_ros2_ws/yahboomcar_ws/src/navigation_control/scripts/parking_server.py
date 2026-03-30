@@ -237,35 +237,57 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
       <input type="number" id="n_turn_steer" min="0.2" max="1.5" step="0.01" value="0.70"
              onchange="syncParam('turn_steer',this.value)">
     </div>
-    <div class="hint">Velocidad angular del giro a la derecha (mas alto = gira mas fuerte)</div>
+    <div class="hint">Velocidad angular del K-turn (mas alto = gira mas fuerte)</div>
   </div>
 
   <div class="param-group">
-    <label>Turn Duration (s) <span class="val" id="v_turn_duration">8.00</span></label>
+    <label>KT Fwd Time (s) <span class="val" id="v_kt_fwd_time">1.20</span></label>
     <div class="slider-row">
-      <input type="range" id="turn_duration" min="0.5" max="10.0" step="0.1" value="8.00"
-             oninput="updateParam(this,'turn_duration')">
-      <input type="number" id="n_turn_duration" min="0.5" max="10.0" step="0.1" value="8.00"
-             onchange="syncParam('turn_duration',this.value)">
+      <input type="range" id="kt_fwd_time" min="0.3" max="3.0" step="0.1" value="1.20"
+             oninput="updateParam(this,'kt_fwd_time')">
+      <input type="number" id="n_kt_fwd_time" min="0.3" max="3.0" step="0.1" value="1.20"
+             onchange="syncParam('kt_fwd_time',this.value)">
     </div>
-    <div class="hint">Cap maximo del giro geometrico (s)</div>
+    <div class="hint">Duracion de fase forward+right del K-turn</div>
   </div>
 
   <div class="param-group">
-    <label>Align Angle (&deg;) <span class="val" id="v_align_angle">120.00</span></label>
+    <label>KT Rev Time (s) <span class="val" id="v_kt_rev_time">0.90</span></label>
     <div class="slider-row">
-      <input type="range" id="align_angle" min="70" max="140" step="1" value="120"
-             oninput="updateParam(this,'align_angle')">
-      <input type="number" id="n_align_angle" min="70" max="140" step="1" value="120"
-             onchange="syncParam('align_angle',this.value)">
+      <input type="range" id="kt_rev_time" min="0.2" max="2.0" step="0.1" value="0.90"
+             oninput="updateParam(this,'kt_rev_time')">
+      <input type="number" id="n_kt_rev_time" min="0.2" max="2.0" step="0.1" value="0.90"
+             onchange="syncParam('kt_rev_time',this.value)">
     </div>
-    <div class="hint">Angulo del centro del gap para iniciar giro (90=al lado, 120=adelante)</div>
+    <div class="hint">Duracion de fase reverse+left del K-turn</div>
   </div>
 
   <div class="param-group">
-    <label>K Center <span class="val" id="v_k_center">0.80</span></label>
+    <label>KT Cycles <span class="val" id="v_kt_cycles">3</span></label>
     <div class="slider-row">
-      <input type="range" id="k_center" min="0.1" max="2.0" step="0.05" value="0.80"
+      <input type="range" id="kt_cycles" min="1" max="6" step="1" value="3"
+             oninput="updateParam(this,'kt_cycles')">
+      <input type="number" id="n_kt_cycles" min="1" max="6" step="1" value="3"
+             onchange="syncParam('kt_cycles',this.value)">
+    </div>
+    <div class="hint">Numero de ciclos fwd+rev para rotar ~90 grados</div>
+  </div>
+
+  <div class="param-group">
+    <label>Min Approach Dist (m) <span class="val" id="v_min_approach_dist">0.15</span></label>
+    <div class="slider-row">
+      <input type="range" id="min_approach_dist" min="0.05" max="0.50" step="0.01" value="0.15"
+             oninput="updateParam(this,'min_approach_dist')">
+      <input type="number" id="n_min_approach_dist" min="0.05" max="0.50" step="0.01" value="0.15"
+             onchange="syncParam('min_approach_dist',this.value)">
+    </div>
+    <div class="hint">Distancia minima antes de verificar si esta dentro del gap</div>
+  </div>
+
+  <div class="param-group">
+    <label>K Center <span class="val" id="v_k_center">1.20</span></label>
+    <div class="slider-row">
+      <input type="range" id="k_center" min="0.1" max="2.0" step="0.05" value="1.20"
              oninput="updateParam(this,'k_center')">
       <input type="number" id="n_k_center" min="0.1" max="2.0" step="0.01" value="0.80"
              onchange="syncParam('k_center',this.value)">
@@ -546,15 +568,17 @@ class MJPEGHandler(BaseHTTPRequestHandler):
 
 class ParkingServerNode(Node):
     PARAM_NAMES = ['min_gap', 'target_front_dist', 'approach_speed', 'turn_steer',
-                   'turn_duration', 'align_angle', 'k_center', 'scan_dist_max', 'max_speed']
+                   'kt_fwd_time', 'kt_rev_time', 'kt_cycles', 'k_center',
+                   'scan_dist_max', 'max_speed', 'min_approach_dist']
 
     def __init__(self):
         super().__init__('parking_server')
         self.nav_enabled = False
         self._param_cache = {
-            'min_gap': 0.20, 'target_front_dist': 0.14, 'approach_speed': 0.12,
-            'turn_steer': 0.70, 'turn_duration': 8.0, 'align_angle': 95.0,
-            'k_center': 0.80, 'scan_dist_max': 0.85, 'max_speed': 0.18,
+            'min_gap': 0.20, 'target_front_dist': 0.14, 'approach_speed': 0.10,
+            'turn_steer': 0.70, 'kt_fwd_time': 1.2, 'kt_rev_time': 0.9,
+            'kt_cycles': 3, 'k_center': 1.20, 'scan_dist_max': 0.85,
+            'max_speed': 0.18, 'min_approach_dist': 0.15,
         }
 
         # Load saved config

@@ -276,11 +276,11 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   </div>
 
   <div class="param-group">
-    <label>Max Speed (m/s) <span class="val" id="v_max_speed">0.18</span></label>
+    <label>Max Speed (m/s) <span class="val" id="v_max_speed">0.25</span></label>
     <div class="slider-row">
-      <input type="range" id="max_speed" min="0.05" max="0.5" step="0.01" value="0.18"
+      <input type="range" id="max_speed" min="0.05" max="0.5" step="0.01" value="0.25"
              oninput="updateParam(this,'max_speed')">
-      <input type="number" id="n_max_speed" min="0.05" max="0.5" step="0.01" value="0.18"
+      <input type="number" id="n_max_speed" min="0.05" max="0.5" step="0.01" value="0.25"
              onchange="syncParam('max_speed',this.value)">
     </div>
   </div>
@@ -539,7 +539,7 @@ class ObstacleAvoidanceNode(Node):
             'slow_dist': 1.0, 'stop_dist': 0.6, 'clear_dist': 0.8,
             'min_pass_time': 7.0, 'lane_change_time': 3.0,
             'return_lane_change_time': 3.0, 'lane_change_steer': 0.4,
-            'post_pass_delay': 1.0, 'max_speed': 0.18,
+            'post_pass_delay': 1.0, 'max_speed': 0.25,
         }
 
         # Load saved config
