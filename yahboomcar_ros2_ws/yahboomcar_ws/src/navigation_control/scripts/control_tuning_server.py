@@ -88,11 +88,11 @@ h1 { color: #58a6ff; font-size: 1.3em; padding: 18px 0 10px; }
   <div class="section-label">Steering Gains</div>
 
   <div class="param-group">
-    <label>Kp CTE (lateral correction) <span class="val" id="v_kp_cte">1.15</span></label>
+    <label>Kp CTE (lateral correction) <span class="val" id="v_kp_cte">1.50</span></label>
     <div class="slider-row">
-      <input type="range" id="kp_cte" min="0.0" max="2.0" step="0.05" value="1.15"
+      <input type="range" id="kp_cte" min="0.0" max="2.0" step="0.05" value="1.50"
              oninput="updateParam(this,'kp_cte')">
-      <input type="number" id="n_kp_cte" min="0.0" max="2.0" step="0.01" value="1.15"
+      <input type="number" id="n_kp_cte" min="0.0" max="2.0" step="0.01" value="1.50"
              onchange="syncParam('kp_cte',this.value)">
     </div>
     <div class="hint">No se centra? subir. Zigzaguea? bajar.</div>
@@ -300,7 +300,7 @@ class ControlTuningNode(Node):
         super().__init__('control_tuning_server')
         self.nav_enabled = False
         self._param_cache = {
-            'kp_cte': 1.15, 'kp_heading': 0.35, 'kff': 0.00,
+            'kp_cte': 1.50, 'kp_heading': 0.35, 'kff': 0.00,
             'max_speed': 0.25, 'min_speed': 0.08, 'kv_curve': 0.85, 'max_angular': 1.00,
         }
         if os.path.exists(CONFIG_FILE):

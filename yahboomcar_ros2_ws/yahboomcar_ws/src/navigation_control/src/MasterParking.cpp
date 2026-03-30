@@ -44,7 +44,7 @@ class MasterParking : public rclcpp::Node {
 public:
     MasterParking() : Node("master_parking") {
         // Lane following
-        declare_parameter("kp_cte",1.15); declare_parameter("kp_heading",0.35);
+        declare_parameter("kp_cte",1.5); declare_parameter("kp_heading",0.35);
         declare_parameter("kff",0.0); declare_parameter("max_speed",0.18);
         declare_parameter("kv_curve",0.85); declare_parameter("max_angular",1.0);
         declare_parameter("enabled",false);
