@@ -1,3 +1,4 @@
+#include <atomic>
 #include <chrono>
 #include <functional>
 #include <memory>
@@ -275,6 +276,9 @@ private:
     double confidence_;
     double ema_confidence_;
 
+    // Frame throttle (same as classical — prevents DDS/USB backpressure)
+    std::atomic<bool> processing_busy_{false};
+
     // FPS tracking
     double current_fps_;
     std::chrono::high_resolution_clock::time_point start_time_;
@@ -340,6 +344,8 @@ private:
     // ========== Main Detection Callback ==========
     void LineDetectionCb(const sensor_msgs::msg::Image::SharedPtr msg) {
         if (!processing_enabled_) return;
+        if (processing_busy_) return;
+        processing_busy_ = true;
         set_start_time();
 
         try {
@@ -365,6 +371,7 @@ private:
         } catch (const cv_bridge::Exception& e) {
             RCLCPP_ERROR(get_logger(), "cv_bridge exception: %s", e.what());
         }
+        processing_busy_ = false;
     }
 
     // ========== Draw Lines State Machine (KEPT FROM ORIGINAL) ==========
