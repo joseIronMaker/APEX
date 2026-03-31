@@ -107,6 +107,14 @@ public:
             kp_cte_, kp_heading_, kff_, max_speed_);
     }
 
+    ~Master() {
+        geometry_msgs::msg::Twist stop;
+        stop.linear.x = 0.0;
+        stop.angular.z = 0.0;
+        cmd_vel_pub_->publish(stop);
+        RCLCPP_INFO(get_logger(), "Shutting down — stop command sent");
+    }
+
 private:
     void load_params() {
         kp_cte_ = this->get_parameter("kp_cte").as_double();

@@ -187,6 +187,11 @@ public:
         start_time_ = std::chrono::high_resolution_clock::now();
     }
 
+    ~ImageSubscriber() {
+        processing_enabled_ = false;
+        RCLCPP_INFO(get_logger(), "Shutting down — processing disabled");
+    }
+
 private:
     // TensorRT engine
     UNetEngine unet_engine_;

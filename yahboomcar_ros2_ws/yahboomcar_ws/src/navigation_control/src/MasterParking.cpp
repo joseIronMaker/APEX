@@ -99,6 +99,15 @@ public:
         timer_=create_wall_timer(50ms,std::bind(&MasterParking::tick,this));
         RCLCPP_INFO(get_logger(),"master_parking ready (K-turn + straight entry)");
     }
+
+    ~MasterParking() {
+        geometry_msgs::msg::Twist stop;
+        stop.linear.x = 0.0;
+        stop.angular.z = 0.0;
+        cmd_pub_->publish(stop);
+        RCLCPP_INFO(get_logger(), "Shutting down — stop command sent");
+    }
+
 private:
     void load(){
         kpc_=get_parameter("kp_cte").as_double();kph_=get_parameter("kp_heading").as_double();

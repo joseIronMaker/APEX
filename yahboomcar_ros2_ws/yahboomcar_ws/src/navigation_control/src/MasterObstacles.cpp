@@ -180,6 +180,14 @@ public:
             lane_change_time_, lane_change_steer_, min_pass_time_);
     }
 
+    ~MasterObstacles() {
+        geometry_msgs::msg::Twist stop;
+        stop.linear.x = 0.0;
+        stop.angular.z = 0.0;
+        cmd_vel_pub_->publish(stop);
+        RCLCPP_INFO(get_logger(), "Shutting down — stop command sent");
+    }
+
 private:
     void load_params() {
         kp_cte_ = this->get_parameter("kp_cte").as_double();

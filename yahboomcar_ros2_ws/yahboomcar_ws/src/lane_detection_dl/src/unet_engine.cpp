@@ -140,17 +140,22 @@ LanePolyResult UNetEngine::postprocess(int proc_w, int proc_h) {
 
         for (int r = 0; r < UNET_SIZE; r++) {
             float col_sum = 0;
+            float col_sq_sum = 0;
             int count = 0;
             const uchar* row_ptr = last_mask_.ptr<uchar>(r);
             for (int c = 0; c < UNET_SIZE; c++) {
                 if (row_ptr[c] == cls) {
                     col_sum += c;
+                    col_sq_sum += (float)c * c;
                     count++;
                 }
             }
             if (count >= 2) {
+                float mean = col_sum / count;
+                float var = col_sq_sum / count - mean * mean;
+                if (var > 100.0f) continue;  // stddev>10px in 128-space = scattered blob, skip
                 rows_v.push_back(r * scale_y);
-                cols_v.push_back((col_sum / count) * scale_x);
+                cols_v.push_back(mean * scale_x);
             }
         }
 
@@ -168,6 +173,11 @@ LanePolyResult UNetEngine::postprocess(int proc_w, int proc_h) {
             b(i) = cols_v[i];
         }
         Eigen::VectorXf x = A.colPivHouseholderQr().solve(b);
+
+        // Reject if points are too dispersed (bad fit)
+        Eigen::VectorXf residual = A * x - b;
+        float mse = residual.squaredNorm() / n;
+        if (mse > 100.0f) continue;  // >10px RMS = noisy, skip
 
         float* poly = (cls == 1) ? result.left : result.right;
         poly[0] = x(0);
