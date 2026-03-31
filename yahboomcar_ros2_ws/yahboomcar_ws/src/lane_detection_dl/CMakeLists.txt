@@ -73,13 +73,28 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/image_subscriber.cpp)
   target_compile_features(image_subscriber PUBLIC cxx_std_17)
   ament_target_dependencies(image_subscriber
     rclcpp std_msgs geometry_msgs sensor_msgs cv_bridge image_transport OpenCV)
-
-  install(TARGETS image_subscriber image_subscriber_dl
-    DESTINATION lib/${PROJECT_NAME})
-else()
-  install(TARGETS image_subscriber_dl
-    DESTINATION lib/${PROJECT_NAME})
 endif()
+
+# ---- Auto-labeler: classical detector, no publishers, only saves training data ----
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/auto_labeler.cpp)
+  add_executable(auto_labeler src/auto_labeler.cpp)
+  target_include_directories(auto_labeler PRIVATE ${EIGEN3_INCLUDE_DIRS})
+  target_link_libraries(auto_labeler ${OpenCV_LIBS})
+  target_compile_features(auto_labeler PUBLIC cxx_std_17)
+  ament_target_dependencies(auto_labeler
+    rclcpp std_msgs geometry_msgs sensor_msgs cv_bridge image_transport OpenCV)
+endif()
+
+# ---- Install all targets ----
+set(_targets image_subscriber_dl)
+if(TARGET image_subscriber)
+  list(APPEND _targets image_subscriber)
+endif()
+if(TARGET auto_labeler)
+  list(APPEND _targets auto_labeler)
+endif()
+install(TARGETS ${_targets}
+  DESTINATION lib/${PROJECT_NAME})
 
 # ---- Install launch + scripts ----
 install(DIRECTORY launch/
