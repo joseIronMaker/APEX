@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <numeric>
 #include <atomic>
+#include <dirent.h>
 
 // ROS 2 Headers
 #include <rclcpp/rclcpp.hpp>
@@ -64,6 +65,7 @@ private:
     Mat frame;
     Mat img_edges;
     Mat birdeye_S_channel_;
+    Mat birdeye_L_clahe_;  // saved from Threshold() for auto-labeling
     vector<Point> left_points, right_points;
     vector<Rect> sliding_window_rects_;
     float polyleft[3], polyright[3];
@@ -166,6 +168,12 @@ private:
     bool save_lane_width_requested_;
     double inertial_straighten_rate_;
 
+    // Auto-labeling for U-Net training
+    bool auto_label_enabled_;
+    std::string auto_label_dir_;
+    int auto_label_count_;
+    std::chrono::steady_clock::time_point auto_label_last_save_;
+
     rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr param_cb_handle_;
 
     static std::mt19937& get_rng() {
@@ -179,9 +187,15 @@ public:
         this->declare_parameter("enable_web_view", true);
         this->declare_parameter("headless", true);
         this->declare_parameter("processing_enabled", false);
+        this->declare_parameter("auto_label_enabled", false);
+        this->declare_parameter("auto_label_dir", std::string("/home/jetson/lane_data"));
         enable_web_view_ = this->get_parameter("enable_web_view").as_bool();
         headless_ = this->get_parameter("headless").as_bool();
         processing_enabled_ = this->get_parameter("processing_enabled").as_bool();
+        auto_label_enabled_ = this->get_parameter("auto_label_enabled").as_bool();
+        auto_label_dir_ = this->get_parameter("auto_label_dir").as_string();
+        auto_label_count_ = 0;
+        auto_label_last_save_ = std::chrono::steady_clock::now();
 
         // --- Existing tunable parameters ---
         this->declare_parameter("adaptive_block", 51);
@@ -376,6 +390,10 @@ public:
                 processing_enabled_ = p.as_bool();
                 RCLCPP_INFO(this->get_logger(), "Processing %s",
                     processing_enabled_ ? "ENABLED" : "DISABLED");
+            } else if (p.get_name() == "auto_label_enabled") {
+                auto_label_enabled_ = p.as_bool();
+                RCLCPP_INFO(this->get_logger(), "Auto-labeling %s",
+                    auto_label_enabled_ ? "ENABLED" : "DISABLED");
             }
             RCLCPP_INFO(this->get_logger(), "Parameter '%s' updated", p.get_name().c_str());
         }
@@ -622,6 +640,7 @@ public:
 
         Mat L_clahe;
         clahe_->apply(L, L_clahe);
+        birdeye_L_clahe_ = L_clahe;  // save for auto-labeling
 
         Mat binary = Mat::zeros(L_clahe.size(), CV_8UC1);
 
@@ -1811,6 +1830,17 @@ public:
             control_ref_pub_->publish(ref);
         }
 
+        // Auto-labeling: save bird-eye image + mask from real polynomials
+        if (auto_label_enabled_ && have_valid_polys &&
+            (lane_state_ == LaneState::BOTH_LINES || lane_state_ == LaneState::ONE_LINE)) {
+            auto now = std::chrono::steady_clock::now();
+            double elapsed = std::chrono::duration<double>(now - auto_label_last_save_).count();
+            if (elapsed >= 1.0) {
+                save_auto_label(draw_left, draw_right);
+                auto_label_last_save_ = now;
+            }
+        }
+
         // Publish confidence (Mejora 7)
         last_confidence_ = compute_confidence(find_line_left, find_line_right,
                                                n_left_pts, n_right_pts);
@@ -1822,6 +1852,69 @@ public:
         std_msgs::msg::UInt8 state_msg;
         state_msg.data = static_cast<uint8_t>(lane_state_);
         lane_state_pub_->publish(state_msg);
+    }
+
+    // ============================================================
+    // Auto-labeling: save bird-eye image + segmentation mask
+    // Uses the REAL smoothed polynomials from the classical detector
+    // ============================================================
+    void save_auto_label(float* poly_left, float* poly_right) {
+        if (birdeye_L_clahe_.empty()) return;
+
+        static bool dirs_created = false;
+        if (!dirs_created) {
+            std::string cmd = "mkdir -p " + auto_label_dir_ + "/images " +
+                              auto_label_dir_ + "/masks";
+            system(cmd.c_str());
+            // Count existing files to continue numbering
+            std::string img_dir = auto_label_dir_ + "/images";
+            auto dir = opendir(img_dir.c_str());
+            if (dir) {
+                while (readdir(dir)) auto_label_count_++;
+                closedir(dir);
+                auto_label_count_ -= 2;  // . and ..
+                if (auto_label_count_ < 0) auto_label_count_ = 0;
+            }
+            dirs_created = true;
+        }
+
+        const int NET_SIZE = 128;
+
+        // Resize bird-eye L channel to network size
+        Mat img_net;
+        cv::resize(birdeye_L_clahe_, img_net, Size(NET_SIZE, NET_SIZE));
+
+        // Generate mask from polynomials at full res, then resize
+        Mat mask_full = Mat::zeros(PROC_HEIGHT, PROC_WIDTH, CV_8UC1);
+        for (int row = 0; row < PROC_HEIGHT; row++) {
+            float r = (float)row;
+            int lc = (int)(poly_left[0] + poly_left[1] * r + poly_left[2] * r * r);
+            int rc = (int)(poly_right[0] + poly_right[1] * r + poly_right[2] * r * r);
+            // Draw left line (class 1), 3px wide
+            for (int dx = -3; dx <= 3; dx++) {
+                int c = lc + dx;
+                if (c >= 0 && c < PROC_WIDTH) mask_full.at<uchar>(row, c) = 1;
+            }
+            // Draw right line (class 2), 3px wide
+            for (int dx = -3; dx <= 3; dx++) {
+                int c = rc + dx;
+                if (c >= 0 && c < PROC_WIDTH) mask_full.at<uchar>(row, c) = 2;
+            }
+        }
+
+        Mat mask_net;
+        cv::resize(mask_full, mask_net, Size(NET_SIZE, NET_SIZE), 0, 0, INTER_NEAREST);
+
+        // Save
+        char fname[64];
+        snprintf(fname, sizeof(fname), "frame_%06d.png", auto_label_count_);
+        cv::imwrite(auto_label_dir_ + "/images/" + fname, img_net);
+        cv::imwrite(auto_label_dir_ + "/masks/" + fname, mask_net);
+        auto_label_count_++;
+
+        if (auto_label_count_ % 50 == 0) {
+            RCLCPP_INFO(this->get_logger(), "Auto-label: %d frames saved", auto_label_count_);
+        }
     }
 };
 
