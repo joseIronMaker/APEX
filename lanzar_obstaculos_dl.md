@@ -10,7 +10,7 @@ Mismos topics, mismos parametros, mismo Master.cpp — solo cambia la deteccion 
 - Robot Yahboom ROSMASTER-A1 con Jetson Orin Nano Super encendido
 - SSH: `jetson@192.168.1.171` (password: `yahboom`)
 - `sshpass` instalado en WSL
-- TensorRT engine: `~/lane_model/unet_lane_fp16.engine` (ya generado)
+- TensorRT engine: `~/lane_model/unet_v2_lane_fp16.engine` (U-Net v2, ya generado)
 
 ---
 
@@ -72,7 +72,7 @@ Debe mostrar `average rate: ~7-10`.
 ```bash
 # U-Net lane detection (C++ TensorRT)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
-  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run lane_detection image_subscriber_dl --ros-args -p engine_path:=/home/jetson/lane_model/unet_lane_fp16.engine -p enable_web_view:=true -p headless:=true' > /tmp/dl_lane.log 2>&1 &"
+  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run lane_detection image_subscriber_dl --ros-args -p engine_path:=/home/jetson/lane_model/unet_v2_lane_fp16.engine -p enable_web_view:=true -p headless:=true' > /tmp/dl_lane.log 2>&1 &"
 
 # Object detection (LiDAR)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
@@ -94,7 +94,7 @@ sleep 8 && sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1
 ```
 Debe mostrar estos nodos:
 ```
-/line_detection          ← U-Net DL (image_subscriber_dl)
+/line_detection          ← U-Net DL v2 (image_subscriber_dl) + watchdog + inertial fallback
 /object_detection_pcl
 /master_control
 /obstacle_avoidance_server
@@ -102,6 +102,18 @@ Debe mostrar estos nodos:
 Y `control_ref` debe mostrar valores (CTE, heading, curvature).
 
 > **NOTA**: `processing_enabled=false` por defecto. Se activa al dar **START** desde el web UI.
+
+### Verificar driver del chasis
+Si el robot no se mueve despues de START, verificar que el driver del chasis responde:
+```bash
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+  "source /opt/ros/humble/setup.bash && ros2 topic echo /vel_raw --once"
+```
+Si `y=0.0` (sin voltaje bateria): driver trabado. Reiniciar:
+```bash
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+  "killall Ackman_driver joy_ctrl joy_node 2>/dev/null; sleep 3; nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 launch yahboomcar_ctrl yahboomcar_joy_launch.py' > /tmp/driver.log 2>&1 &"
+```
 
 ## Paso 8: Activar desde web
 
@@ -164,7 +176,7 @@ Verificar que la camara publica (Paso 3). Verificar log del DL:
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
   "tail -20 /tmp/dl_lane.log"
 ```
-Si dice "Failed to load U-Net engine", verificar que existe `~/lane_model/unet_lane_fp16.engine`.
+Si dice "Failed to load U-Net engine", verificar que existe `~/lane_model/unet_v2_lane_fp16.engine`.
 
 ### Ver logs
 ```bash
@@ -209,11 +221,11 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
 ```bash
 # Copiar ONNX desde PC de entrenamiento
 sshpass -p 'yahboom' scp -o StrictHostKeyChecking=no \
-  /home/jose/APEX/unet_training/output/unet_lane.onnx \
-  /home/jose/APEX/unet_training/output/unet_lane.onnx.data \
+  /home/jose/APEX/unet_training/models/v2/unet_v2_lane.onnx \
+  /home/jose/APEX/unet_training/models/v2/unet_v2_lane.onnx.data \
   jetson@192.168.1.171:~/lane_model/
 
 # Convertir a TensorRT en el Jetson
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
-  "/usr/src/tensorrt/bin/trtexec --onnx=~/lane_model/unet_lane.onnx --saveEngine=~/lane_model/unet_lane_fp16.engine --fp16"
+  "/usr/src/tensorrt/bin/trtexec --onnx=~/lane_model/unet_v2_lane.onnx --saveEngine=~/lane_model/unet_v2_lane_fp16.engine --fp16"
 ```

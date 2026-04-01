@@ -3,6 +3,7 @@
 #include <functional>
 #include <memory>
 #include <cstring>
+#include <cstdlib>
 #include <cmath>
 #include <algorithm>
 #include <vector>
@@ -186,6 +187,22 @@ public:
         init_birdeye_transform();
 
         start_time_ = std::chrono::high_resolution_clock::now();
+        last_frame_time_ = std::chrono::steady_clock::now();
+        watchdog_recovering_ = false;
+        inertial_active_ = false;
+
+        // Inertial timer: 100ms (10Hz) — publishes last steering when camera drops
+        inertial_timer_ = create_wall_timer(
+            std::chrono::milliseconds(100),
+            std::bind(&ImageSubscriber::inertial_tick, this)
+        );
+
+        // Camera watchdog: checks every 3s, restarts camera if no frame for 8s
+        watchdog_timer_ = create_wall_timer(
+            std::chrono::seconds(3),
+            std::bind(&ImageSubscriber::watchdog_check, this)
+        );
+        RCLCPP_INFO(get_logger(), "Camera watchdog + inertial fallback enabled");
     }
 
     ~ImageSubscriber() {
@@ -279,6 +296,13 @@ private:
     // Frame throttle (same as classical — prevents DDS/USB backpressure)
     std::atomic<bool> processing_busy_{false};
 
+    // Camera watchdog + inertial fallback
+    rclcpp::TimerBase::SharedPtr watchdog_timer_;
+    rclcpp::TimerBase::SharedPtr inertial_timer_;
+    std::chrono::steady_clock::time_point last_frame_time_;
+    bool watchdog_recovering_;
+    bool inertial_active_;
+
     // FPS tracking
     double current_fps_;
     std::chrono::high_resolution_clock::time_point start_time_;
@@ -296,6 +320,73 @@ private:
 
     // Parameter callback
     OnSetParametersCallbackHandle::SharedPtr on_set_parameters_callback_;
+
+    // ========== Inertial Fallback (frame dropout) ==========
+    void inertial_tick() {
+        if (!processing_enabled_) return;
+
+        auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - last_frame_time_).count();
+
+        // If frames are arriving normally, do nothing
+        if (elapsed_ms < 500) {
+            if (inertial_active_) {
+                RCLCPP_INFO(get_logger(), "Camera recovered — exiting inertial mode");
+                inertial_active_ = false;
+                inertial_frames_ = 0;
+            }
+            return;
+        }
+
+        // No frames for 500ms+ → publish inertial control_ref so robot keeps driving
+        if (!inertial_active_) {
+            RCLCPP_WARN(get_logger(), "Frame dropout — entering inertial navigation");
+            inertial_active_ = true;
+            inertial_frames_ = 0;
+        }
+
+        if (inertial_frames_ >= max_inertial_frames_) return;  // fuel exhausted, stop publishing
+        inertial_frames_++;
+
+        float blend = std::min(1.0f,
+            (float)inertial_frames_ * (float)inertial_straighten_rate_);
+
+        geometry_msgs::msg::Vector3 ref;
+        ref.x = last_cte_ * (1.0f - blend);    // CTE decays
+        ref.y = last_heading_;                   // heading preserved
+        ref.z = last_curvature_;                 // curvature preserved
+        control_ref_pub_->publish(ref);
+
+        // Publish confidence (decaying)
+        std_msgs::msg::Float32 conf_msg;
+        conf_msg.data = std::max(0.0f, (float)ema_confidence_ * (1.0f - blend));
+        confidence_pub_->publish(conf_msg);
+
+        // Publish lane state
+        std_msgs::msg::UInt8 state_msg;
+        state_msg.data = RECOVERING;
+        lane_state_pub_->publish(state_msg);
+    }
+
+    // ========== Camera Watchdog ==========
+    void watchdog_check() {
+        if (!processing_enabled_) return;
+        if (watchdog_recovering_) return;
+
+        auto elapsed = std::chrono::steady_clock::now() - last_frame_time_;
+        auto secs = std::chrono::duration_cast<std::chrono::seconds>(elapsed).count();
+
+        if (secs < 8) return;
+
+        watchdog_recovering_ = true;
+        RCLCPP_WARN(get_logger(), "WATCHDOG: No frame for %lds — resetting USB hub 1-2.3", secs);
+
+        // Launch recovery script in background (non-blocking)
+        // Script resets hub 1-2.3 and relaunches camera, LiDAR, and chassis driver
+        std::system("nohup /home/jetson/camera_recovery.sh > /dev/null 2>&1 &");
+
+        RCLCPP_WARN(get_logger(), "WATCHDOG: Recovery script launched in background");
+    }
 
     // ========== U-Net Detection ==========
     void dl_detect(const cv::Mat& proc_birdeye) {
@@ -343,6 +434,8 @@ private:
 
     // ========== Main Detection Callback ==========
     void LineDetectionCb(const sensor_msgs::msg::Image::SharedPtr msg) {
+        last_frame_time_ = std::chrono::steady_clock::now();
+        watchdog_recovering_ = false;
         if (!processing_enabled_) return;
         if (processing_busy_) return;
         processing_busy_ = true;
