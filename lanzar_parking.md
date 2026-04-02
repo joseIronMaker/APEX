@@ -5,54 +5,54 @@ Un solo web UI en **puerto 8085** con ambos streams, estado de parking, distanci
 
 ## Requisitos
 - Robot Yahboom ROSMASTER-A1 con Jetson Nano encendido
-- SSH: `jetson@192.168.1.171` (password: `yahboom`)
+- SSH: `jetson@192.168.0.187` (password: `yahboom`)
 - `sshpass` instalado en WSL
 
 ---
 
 ## Paso 1: Matar todo lo anterior
 ```bash
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "pkill -9 -f '[n]avigation_' || true; pkill -9 -f '[i]mage_subscriber' || true; pkill -9 -f '[w]eb_video_server' || true; pkill -9 -f '[c]ontrol_tuning_server' || true; pkill -9 -f '[o]bstacle_avoidance_server' || true; pkill -9 -f '[p]arking_server' || true; pkill -9 -f '[o]bject_detection' || true; pkill -9 -f '[m]aster_' || true; pkill -9 -f '[s]llidar' || true; pkill -9 -f '[a]scamera_node' || true; pkill -9 -f '[c]amera_app' || true; sleep 2; echo 'Todo limpio'"
 ```
 > **IMPORTANTE**: Usar `[x]` bracket trick. NO usar `killall python3` — mata el driver del chasis.
 
 ## Paso 2: Lanzar camara
 ```bash
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/software/library_ws/install/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 launch yahboomcar_depth camera_app.launch.py' > /tmp/camera.log 2>&1 &"
 ```
 
 ## Paso 3: Verificar camara (~15s)
 ```bash
-sleep 15 && sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+sleep 15 && sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "source /opt/ros/humble/setup.bash && timeout 10 ros2 topic hz /ascamera_hp60c/camera_publisher/rgb0/image 2>&1 | head -3"
 ```
 Debe mostrar `average rate: ~15-20`. Si no publica, ver troubleshooting de camara en `lanzar_obstaculos.md`.
 
 ## Paso 4: Lanzar LiDAR
 ```bash
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/software/library_ws/install/setup.bash && ros2 launch sllidar_ros2 sllidar_c1_launch.py' > /tmp/lidar.log 2>&1 &"
 ```
 
 ## Paso 5: Verificar LiDAR (~5s)
 ```bash
-sleep 5 && sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+sleep 5 && sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "source /opt/ros/humble/setup.bash && timeout 5 ros2 topic hz /scan 2>&1 | head -3"
 ```
 Debe mostrar `average rate: ~7-10`.
 
 ## Paso 6: Lanzar pipeline de parking
 ```bash
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 launch navigation_control navigation_parking_launch.py' > /tmp/navigation_parking.log 2>&1 &"
 ```
 Esto lanza: lane_detection + object_detection_pcl + master_parking + parking_server (8085) + camera_watchdog.
 
 ## Paso 7: Verificar nodos (~8s)
 ```bash
-sleep 8 && sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+sleep 8 && sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "source /opt/ros/humble/setup.bash && echo '=== NODOS ===' && ros2 node list 2>/dev/null && echo && echo '=== OBSTACLE_SUMMARY ===' && timeout 5 ros2 topic hz /obstacle_summary 2>&1 | head -3"
 ```
 Debe mostrar estos nodos:
@@ -65,7 +65,7 @@ Debe mostrar estos nodos:
 
 ## Paso 8: Activar desde web
 
-Abrir **`http://192.168.1.171:8085`** → **START**
+Abrir **`http://192.168.0.187:8085`** → **START**
 
 La pagina muestra:
 - **Estado de parking**: SCANNING / PARKING / PARKED
@@ -76,7 +76,7 @@ La pagina muestra:
 
 O activar por terminal:
 ```bash
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "source /opt/ros/humble/setup.bash && ros2 param set /line_detection processing_enabled true && ros2 param set /master_parking enabled true"
 ```
 
@@ -84,13 +84,13 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
 
 ## Parar robot (emergencia)
 ```bash
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "source /opt/ros/humble/setup.bash && ros2 param set /master_parking enabled false"
 ```
 
 ## Matar todo
 ```bash
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "pkill -9 -f '[n]avigation_parking' || true; pkill -9 -f '[i]mage_subscriber' || true; pkill -9 -f '[p]arking_server' || true; pkill -9 -f '[o]bject_detection' || true; pkill -9 -f '[m]aster_parking' || true; pkill -9 -f '[c]amera_watchdog' || true; sleep 2; echo 'Pipeline detenido'"
 ```
 
@@ -103,26 +103,26 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
 # 1. Copiar archivos nuevos de parking
 sshpass -p 'yahboom' scp -o StrictHostKeyChecking=no \
   /home/jose/APEX/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/src/MasterParking.cpp \
-  jetson@192.168.1.171:/home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/src/
+  jetson@192.168.0.187:/home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/src/
 
 sshpass -p 'yahboom' scp -o StrictHostKeyChecking=no \
   /home/jose/APEX/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/scripts/parking_server.py \
-  jetson@192.168.1.171:/home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/scripts/
+  jetson@192.168.0.187:/home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/scripts/
 
 sshpass -p 'yahboom' scp -o StrictHostKeyChecking=no \
   /home/jose/APEX/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/scripts/camera_watchdog.py \
-  jetson@192.168.1.171:/home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/scripts/
+  jetson@192.168.0.187:/home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/scripts/
 
 sshpass -p 'yahboom' scp -o StrictHostKeyChecking=no \
   /home/jose/APEX/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/launch/navigation_parking_launch.py \
-  jetson@192.168.1.171:/home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/launch/
+  jetson@192.168.0.187:/home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/launch/
 
 sshpass -p 'yahboom' scp -o StrictHostKeyChecking=no \
   /home/jose/APEX/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/CMakeLists.txt \
-  jetson@192.168.1.171:/home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/
+  jetson@192.168.0.187:/home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/
 
 # 2. Compilar en Jetson
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "cd /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws && source /opt/ros/humble/setup.bash && colcon build --packages-select navigation_control"
 ```
 
@@ -130,7 +130,7 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
 ```bash
 sshpass -p 'yahboom' scp -o StrictHostKeyChecking=no \
   /home/jose/APEX/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/scripts/parking_server.py \
-  jetson@192.168.1.171:/home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/navigation_control/share/navigation_control/scripts/
+  jetson@192.168.0.187:/home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/navigation_control/share/navigation_control/scripts/
 ```
 > Los scripts Python se pueden copiar directo al install/ sin recompilar.
 
@@ -138,9 +138,9 @@ sshpass -p 'yahboom' scp -o StrictHostKeyChecking=no \
 ```bash
 sshpass -p 'yahboom' scp -o StrictHostKeyChecking=no \
   /home/jose/APEX/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/src/MasterParking.cpp \
-  jetson@192.168.1.171:/home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/src/
+  jetson@192.168.0.187:/home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/src/
 
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "cd /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws && source /opt/ros/humble/setup.bash && colcon build --packages-select navigation_control"
 ```
 
@@ -168,6 +168,6 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
 
 ### Ver logs
 ```bash
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "tail -30 /tmp/navigation_parking.log"
 ```

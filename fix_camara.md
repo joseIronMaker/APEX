@@ -22,13 +22,13 @@ La Ascamera HP60C (vendor `3482`, product `6723`) se cuelga frecuentemente en el
 
 Agrega los parametros del kernel al bootloader:
 ```bash
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "echo 'yahboom' | sudo -S sed -i '/LABEL JetsonIO/,/APPEND/{s|console=tty0$|console=tty0 usbcore.autosuspend=-1 usbcore.usbfs_memory_mb=1000|}' /boot/extlinux/extlinux.conf"
 ```
 
 Verificar que quedo bien:
 ```bash
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "grep -A5 'LABEL JetsonIO' /boot/extlinux/extlinux.conf"
 ```
 La linea APPEND debe terminar en `... console=tty0 usbcore.autosuspend=-1 usbcore.usbfs_memory_mb=1000`.
@@ -37,7 +37,7 @@ La linea APPEND debe terminar en `... console=tty0 usbcore.autosuspend=-1 usbcor
 
 Crea el archivo de blacklist:
 ```bash
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "echo 'yahboom' | sudo -S bash -c 'cat > /etc/modprobe.d/blacklist-uvcvideo.conf << EOF
 blacklist uvcvideo
 install uvcvideo /bin/true
@@ -48,7 +48,7 @@ EOF'"
 
 Crea la regla udev:
 ```bash
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "echo 'yahboom' | sudo -S bash -c 'cat > /etc/udev/rules.d/99-ascamera-no-suspend.rules << EOF
 ACTION==\"add\", SUBSYSTEM==\"usb\", ATTR{idVendor}==\"3482\", ATTR{idProduct}==\"6723\", TEST==\"power/control\", ATTR{power/control}=\"on\"
 ACTION==\"add\", SUBSYSTEM==\"usb\", ATTR{idVendor}==\"3482\", ATTR{idProduct}==\"6723\", TEST==\"power/autosuspend\", ATTR{power/autosuspend}=\"-1\"
@@ -60,7 +60,7 @@ EOF'"
 
 Reboot obligatorio (los parametros del kernel solo se aplican en boot):
 ```bash
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "echo 'yahboom' | sudo -S reboot"
 ```
 
@@ -68,18 +68,18 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
 
 ```bash
 # 1. Parametros del kernel activos
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "cat /proc/cmdline | grep -o 'usbcore\.[^ ]*'"
 # Debe mostrar:
 #   usbcore.autosuspend=-1
 #   usbcore.usbfs_memory_mb=1000
 
 # 2. uvcvideo NO cargado
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "lsmod | grep uvcvideo || echo 'uvcvideo no cargado (OK)'"
 
 # 3. Camara detectada en USB
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "lsusb | grep NOVATEK && echo 'Camara detectada'"
 ```
 
@@ -102,19 +102,19 @@ Si a pesar de los fixes la camara deja de publicar, escalar en orden:
 
 ### Level 1 — Reset dispositivo USB
 ```bash
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "pkill -9 -f '[a]scamera_node' || true; pkill -9 -f '[c]amera_app' || true; sleep 2; echo 'yahboom' | sudo -S sh -c 'echo 0 > /sys/bus/usb/devices/1-2.3.3/authorized' 2>/dev/null; sleep 3; echo 'yahboom' | sudo -S sh -c 'echo 1 > /sys/bus/usb/devices/1-2.3.3/authorized' 2>/dev/null; sleep 3; echo 'Reset OK'"
 ```
 
 ### Level 2 — Reset hub USB completo
 ```bash
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "pkill -9 -f '[a]scamera_node' || true; pkill -9 -f '[c]amera_app' || true; sleep 1; echo 'yahboom' | sudo -S sh -c 'echo 0 > /sys/bus/usb/devices/1-2.3.3/authorized' 2>/dev/null; sleep 2; echo 'yahboom' | sudo -S sh -c 'echo 0 > /sys/bus/usb/devices/1-2.3/authorized'; sleep 3; echo 'yahboom' | sudo -S sh -c 'echo 1 > /sys/bus/usb/devices/1-2.3/authorized'; sleep 5; lsusb | grep NOVATEK && echo 'Camara detectada'"
 ```
 
 ### Level 3 — Reboot
 ```bash
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "echo 'yahboom' | sudo -S reboot"
 ```
 Esperar ~60s.
@@ -137,7 +137,7 @@ El nodo `camera_watchdog` (parte del launch de navegacion) monitorea el topic de
 ### USB quirks por dispositivo
 Agregar al APPEND de `/boot/extlinux/extlinux.conf`:
 ```bash
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.1.171 \
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "echo 'yahboom' | sudo -S sed -i '/LABEL JetsonIO/,/APPEND/{s|usbcore.usbfs_memory_mb=1000|usbcore.usbfs_memory_mb=1000 usbcore.quirks=3482:6723:jkm|}' /boot/extlinux/extlinux.conf"
 ```
 - `j` = ignora remote wakeup

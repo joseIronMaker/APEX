@@ -71,7 +71,7 @@ python train_unet_v2.py --data_dir ./data --output_dir ./models/v2 --epochs 80 -
 
 ```bash
 # Copiar ONNX al Jetson
-scp models/v2/unet_v2_lane.onnx jetson@192.168.1.171:~/lane_model/
+scp models/v2/unet_v2_lane.onnx jetson@192.168.0.187:~/lane_model/
 
 # Convertir a TensorRT FP16
 trtexec --onnx=unet_v2_lane.onnx --saveEngine=unet_v2_lane_fp16.engine --fp16
