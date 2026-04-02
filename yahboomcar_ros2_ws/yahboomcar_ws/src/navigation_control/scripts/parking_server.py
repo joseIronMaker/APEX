@@ -588,8 +588,8 @@ class ParkingServerNode(Node):
         self.nav_enabled = False
         self._param_cache = {
             'min_gap': 0.15, 'approach_speed': 0.10, 'turn_steer': 1.20,
-            'pass_distance': 0.55, 'reverse_time': 1.8, 'adjust_time': 1.0,
-            'pause_time': 0.4, 'maneuver_cycles': 2, 'straight_back_dist': 0.16,
+            'pass_distance': 0.55, 'reverse_time': 1.5, 'adjust_time': 1.0,
+            'pause_time': 0.4, 'maneuver_cycles': 2, 'straight_back_dist': 0.40,
             'k_center': 0.50, 'scan_dist_max': 0.40, 'max_speed': 0.15,
         }
 
