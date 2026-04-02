@@ -43,7 +43,7 @@ obstacle_lock = threading.Lock()
 park_state = [0]  # ParkState enum value
 park_state_lock = threading.Lock()
 
-STATE_NAMES = {0: 'SCANNING', 1: 'ALIGNING', 2: 'TURNING', 3: 'ENTERING', 4: 'PARKED'}
+STATE_NAMES = {0: 'SCANNING', 1: 'PASSING', 2: 'REVERSE', 3: 'ADJUST', 4: 'BACK', 5: 'PARKED'}
 
 ros_node = None
 
@@ -93,9 +93,10 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
 .state-label { font-size: 0.75em; color: #8b949e; }
 .state-val { font-size: 1.6em; font-weight: bold; font-family: monospace; margin-top: 4px; }
 .state-val.SCANNING { color: #f0883e; }
-.state-val.ALIGNING { color: #9e6a03; }
-.state-val.TURNING { color: #1f6feb; }
-.state-val.ENTERING { color: #6e40c9; }
+.state-val.PASSING { color: #9e6a03; }
+.state-val.REVERSE { color: #1f6feb; }
+.state-val.ADJUST { color: #6e40c9; }
+.state-val.BACK { color: #da7726; }
 .state-val.PARKED { color: #3fb950; }
 
 .distances { flex: 2; background: #161b22; border: 1px solid #30363d;
@@ -197,113 +198,124 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   <h2>Parking Parameters</h2>
 
   <div class="param-group">
-    <label>Min Gap (m) <span class="val" id="v_min_gap">0.30</span></label>
+    <label>Min Gap (m) <span class="val" id="v_min_gap">0.15</span></label>
     <div class="slider-row">
-      <input type="range" id="min_gap" min="0.15" max="0.80" step="0.01" value="0.30"
+      <input type="range" id="min_gap" min="0.08" max="0.50" step="0.01" value="0.15"
              oninput="updateParam(this,'min_gap')">
-      <input type="number" id="n_min_gap" min="0.15" max="0.80" step="0.01" value="0.30"
+      <input type="number" id="n_min_gap" min="0.08" max="0.50" step="0.01" value="0.15"
              onchange="syncParam('min_gap',this.value)">
     </div>
-    <div class="hint">Distancia minima entre objetos para estacionar (robot=21cm+margen)</div>
-  </div>
-
-  <div class="param-group">
-    <label>Target Front Dist (m) <span class="val" id="v_target_front_dist">0.14</span></label>
-    <div class="slider-row">
-      <input type="range" id="target_front_dist" min="0.05" max="0.40" step="0.01" value="0.14"
-             oninput="updateParam(this,'target_front_dist')">
-      <input type="number" id="n_target_front_dist" min="0.05" max="0.40" step="0.01" value="0.14"
-             onchange="syncParam('target_front_dist',this.value)">
-    </div>
-    <div class="hint">Distancia al frente (caja) al detenerse</div>
+    <div class="hint">Distancia minima entre clusters para considerar hueco (ley de cosenos)</div>
   </div>
 
   <div class="param-group">
     <label>Approach Speed (m/s) <span class="val" id="v_approach_speed">0.10</span></label>
     <div class="slider-row">
-      <input type="range" id="approach_speed" min="0.05" max="0.30" step="0.01" value="0.10"
+      <input type="range" id="approach_speed" min="0.05" max="0.25" step="0.01" value="0.10"
              oninput="updateParam(this,'approach_speed')">
-      <input type="number" id="n_approach_speed" min="0.05" max="0.30" step="0.01" value="0.10"
+      <input type="number" id="n_approach_speed" min="0.05" max="0.25" step="0.01" value="0.10"
              onchange="syncParam('approach_speed',this.value)">
     </div>
-    <div class="hint">Velocidad durante giro y entrada</div>
+    <div class="hint">Velocidad durante maniobra (reversa, ajuste, entrada)</div>
   </div>
 
   <div class="param-group">
-    <label>Turn Steer (rad/s) <span class="val" id="v_turn_steer">0.70</span></label>
+    <label>Turn Steer <span class="val" id="v_turn_steer">0.70</span></label>
     <div class="slider-row">
       <input type="range" id="turn_steer" min="0.2" max="1.5" step="0.05" value="0.70"
              oninput="updateParam(this,'turn_steer')">
       <input type="number" id="n_turn_steer" min="0.2" max="1.5" step="0.01" value="0.70"
              onchange="syncParam('turn_steer',this.value)">
     </div>
-    <div class="hint">Velocidad angular del K-turn (mas alto = gira mas fuerte)</div>
+    <div class="hint">Angular.z durante reversa y ajuste (mas alto = giro mas cerrado)</div>
   </div>
 
   <div class="param-group">
-    <label>KT Fwd Time (s) <span class="val" id="v_kt_fwd_time">1.20</span></label>
+    <label>Pass Distance (m) <span class="val" id="v_pass_distance">0.28</span></label>
     <div class="slider-row">
-      <input type="range" id="kt_fwd_time" min="0.3" max="3.0" step="0.1" value="1.20"
-             oninput="updateParam(this,'kt_fwd_time')">
-      <input type="number" id="n_kt_fwd_time" min="0.3" max="3.0" step="0.1" value="1.20"
-             onchange="syncParam('kt_fwd_time',this.value)">
+      <input type="range" id="pass_distance" min="0.10" max="0.60" step="0.01" value="0.28"
+             oninput="updateParam(this,'pass_distance')">
+      <input type="number" id="n_pass_distance" min="0.10" max="0.60" step="0.01" value="0.28"
+             onchange="syncParam('pass_distance',this.value)">
     </div>
-    <div class="hint">Duracion de fase forward+right del K-turn</div>
+    <div class="hint">Distancia a recorrer despues de detectar gap antes de revertir</div>
   </div>
 
   <div class="param-group">
-    <label>KT Rev Time (s) <span class="val" id="v_kt_rev_time">0.90</span></label>
+    <label>Reverse Time (s) <span class="val" id="v_reverse_time">1.80</span></label>
     <div class="slider-row">
-      <input type="range" id="kt_rev_time" min="0.2" max="2.0" step="0.1" value="0.90"
-             oninput="updateParam(this,'kt_rev_time')">
-      <input type="number" id="n_kt_rev_time" min="0.2" max="2.0" step="0.1" value="0.90"
-             onchange="syncParam('kt_rev_time',this.value)">
+      <input type="range" id="reverse_time" min="0.5" max="4.0" step="0.1" value="1.80"
+             oninput="updateParam(this,'reverse_time')">
+      <input type="number" id="n_reverse_time" min="0.5" max="4.0" step="0.1" value="1.80"
+             onchange="syncParam('reverse_time',this.value)">
     </div>
-    <div class="hint">Duracion de fase reverse+left del K-turn</div>
+    <div class="hint">Duracion de reversa+giro derecho (trasera entra al hueco)</div>
   </div>
 
   <div class="param-group">
-    <label>KT Cycles <span class="val" id="v_kt_cycles">3</span></label>
+    <label>Adjust Time (s) <span class="val" id="v_adjust_time">1.00</span></label>
     <div class="slider-row">
-      <input type="range" id="kt_cycles" min="1" max="6" step="1" value="3"
-             oninput="updateParam(this,'kt_cycles')">
-      <input type="number" id="n_kt_cycles" min="1" max="6" step="1" value="3"
-             onchange="syncParam('kt_cycles',this.value)">
+      <input type="range" id="adjust_time" min="0.3" max="3.0" step="0.1" value="1.00"
+             oninput="updateParam(this,'adjust_time')">
+      <input type="number" id="n_adjust_time" min="0.3" max="3.0" step="0.1" value="1.00"
+             onchange="syncParam('adjust_time',this.value)">
     </div>
-    <div class="hint">Numero de ciclos fwd+rev para rotar ~90 grados</div>
+    <div class="hint">Duracion de adelante+giro izquierdo (alinear perpendicular)</div>
   </div>
 
   <div class="param-group">
-    <label>Min Approach Dist (m) <span class="val" id="v_min_approach_dist">0.15</span></label>
+    <label>Pause Time (s) <span class="val" id="v_pause_time">0.40</span></label>
     <div class="slider-row">
-      <input type="range" id="min_approach_dist" min="0.05" max="0.50" step="0.01" value="0.15"
-             oninput="updateParam(this,'min_approach_dist')">
-      <input type="number" id="n_min_approach_dist" min="0.05" max="0.50" step="0.01" value="0.15"
-             onchange="syncParam('min_approach_dist',this.value)">
+      <input type="range" id="pause_time" min="0.1" max="1.5" step="0.1" value="0.40"
+             oninput="updateParam(this,'pause_time')">
+      <input type="number" id="n_pause_time" min="0.1" max="1.5" step="0.1" value="0.40"
+             onchange="syncParam('pause_time',this.value)">
     </div>
-    <div class="hint">Distancia minima antes de verificar si esta dentro del gap</div>
+    <div class="hint">Pausa entre fases de maniobra (estabiliza el robot)</div>
   </div>
 
   <div class="param-group">
-    <label>K Center <span class="val" id="v_k_center">1.20</span></label>
+    <label>Maneuver Cycles <span class="val" id="v_maneuver_cycles">2</span></label>
     <div class="slider-row">
-      <input type="range" id="k_center" min="0.1" max="2.0" step="0.05" value="1.20"
+      <input type="range" id="maneuver_cycles" min="1" max="5" step="1" value="2"
+             oninput="updateParam(this,'maneuver_cycles')">
+      <input type="number" id="n_maneuver_cycles" min="1" max="5" step="1" value="2"
+             onchange="syncParam('maneuver_cycles',this.value)">
+    </div>
+    <div class="hint">Repeticiones de reversa+ajuste antes de entrar recto</div>
+  </div>
+
+  <div class="param-group">
+    <label>Straight Back Dist (m) <span class="val" id="v_straight_back_dist">0.16</span></label>
+    <div class="slider-row">
+      <input type="range" id="straight_back_dist" min="0.05" max="0.40" step="0.01" value="0.16"
+             oninput="updateParam(this,'straight_back_dist')">
+      <input type="number" id="n_straight_back_dist" min="0.05" max="0.40" step="0.01" value="0.16"
+             onchange="syncParam('straight_back_dist',this.value)">
+    </div>
+    <div class="hint">Distancia de reversa recta final (gap 60cm - robot 30cm - pared 14cm)</div>
+  </div>
+
+  <div class="param-group">
+    <label>K Center <span class="val" id="v_k_center">0.50</span></label>
+    <div class="slider-row">
+      <input type="range" id="k_center" min="0.0" max="2.0" step="0.05" value="0.50"
              oninput="updateParam(this,'k_center')">
-      <input type="number" id="n_k_center" min="0.1" max="2.0" step="0.01" value="0.80"
+      <input type="number" id="n_k_center" min="0.0" max="2.0" step="0.01" value="0.50"
              onchange="syncParam('k_center',this.value)">
     </div>
-    <div class="hint">Ganancia de centrado izq/der al entrar al espacio</div>
+    <div class="hint">Ganancia de centrado izq/der durante reversa recta (0=sin centrado)</div>
   </div>
 
   <div class="param-group">
-    <label>Scan Dist Max (m) <span class="val" id="v_scan_dist_max">0.75</span></label>
+    <label>Scan Dist Max (m) <span class="val" id="v_scan_dist_max">0.50</span></label>
     <div class="slider-row">
-      <input type="range" id="scan_dist_max" min="0.30" max="1.50" step="0.05" value="0.75"
+      <input type="range" id="scan_dist_max" min="0.20" max="1.00" step="0.05" value="0.50"
              oninput="updateParam(this,'scan_dist_max')">
-      <input type="number" id="n_scan_dist_max" min="0.30" max="1.50" step="0.01" value="0.75"
+      <input type="number" id="n_scan_dist_max" min="0.20" max="1.00" step="0.01" value="0.50"
              onchange="syncParam('scan_dist_max',this.value)">
     </div>
-    <div class="hint">Rango maximo de deteccion de objetos en zona derecha</div>
+    <div class="hint">Rango maximo derecha (filtra pared del fondo a ~80cm)</div>
   </div>
 
   <div class="param-group">
@@ -408,7 +420,7 @@ function distColor(d) {
   return 'far';
 }
 
-const stateNames = {0: 'SCANNING', 1: 'ALIGNING', 2: 'TURNING', 3: 'ENTERING', 4: 'PARKED'};
+const stateNames = {0: 'SCANNING', 1: 'PASSING', 2: 'REVERSE', 3: 'ADJUST', 4: 'BACK', 5: 'PARKED'};
 
 function pollStatus() {
   fetch('/get_distances')
@@ -567,18 +579,18 @@ class MJPEGHandler(BaseHTTPRequestHandler):
 
 
 class ParkingServerNode(Node):
-    PARAM_NAMES = ['min_gap', 'target_front_dist', 'approach_speed', 'turn_steer',
-                   'kt_fwd_time', 'kt_rev_time', 'kt_cycles', 'k_center',
-                   'scan_dist_max', 'max_speed', 'min_approach_dist']
+    PARAM_NAMES = ['min_gap', 'approach_speed', 'turn_steer', 'pass_distance',
+                   'reverse_time', 'adjust_time', 'pause_time', 'maneuver_cycles',
+                   'straight_back_dist', 'k_center', 'scan_dist_max', 'max_speed']
 
     def __init__(self):
         super().__init__('parking_server')
         self.nav_enabled = False
         self._param_cache = {
-            'min_gap': 0.20, 'target_front_dist': 0.14, 'approach_speed': 0.10,
-            'turn_steer': 0.70, 'kt_fwd_time': 1.2, 'kt_rev_time': 0.9,
-            'kt_cycles': 3, 'k_center': 1.20, 'scan_dist_max': 0.85,
-            'max_speed': 0.18, 'min_approach_dist': 0.15,
+            'min_gap': 0.15, 'approach_speed': 0.10, 'turn_steer': 1.20,
+            'pass_distance': 0.55, 'reverse_time': 1.8, 'adjust_time': 1.0,
+            'pause_time': 0.4, 'maneuver_cycles': 2, 'straight_back_dist': 0.16,
+            'k_center': 0.50, 'scan_dist_max': 0.40, 'max_speed': 0.15,
         }
 
         # Load saved config

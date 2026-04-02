@@ -60,29 +60,13 @@ class CameraWatchdog(Node):
 
     def _restart(self):
         try:
-            # 1. Kill camera processes
+            # 1. Kill camera processes (NO USB reset — that kills LiDAR + driver)
             subprocess.run(
                 ['killall', '-9', 'ascamera_node', 'camera_app'],
                 capture_output=True, timeout=5)
-            time.sleep(2)
-
-            # 2. Unload uvcvideo (ascamera uses its own libuvc)
-            subprocess.run(
-                'echo yahboom | sudo -S rmmod uvcvideo',
-                shell=True, capture_output=True, timeout=5)
-            time.sleep(1)
-
-            # 3. USB sysfs reset
-            subprocess.run(
-                f'echo yahboom | sudo -S sh -c "echo 0 > {USB_DEVICE}"',
-                shell=True, capture_output=True, timeout=5)
-            time.sleep(3)
-            subprocess.run(
-                f'echo yahboom | sudo -S sh -c "echo 1 > {USB_DEVICE}"',
-                shell=True, capture_output=True, timeout=5)
             time.sleep(3)
 
-            # 4. Relaunch camera
+            # 2. Relaunch camera (process-only restart)
             subprocess.Popen(
                 'source /opt/ros/humble/setup.bash && '
                 'source /home/jetson/yahboomcar_ros2_ws/software/library_ws/install/setup.bash && '
@@ -95,7 +79,7 @@ class CameraWatchdog(Node):
 
             self.get_logger().info(
                 f'Camera restarted (#{self.restart_count}), '
-                f'cooldown {COOLDOWN}s...')
+                f'cooldown {COOLDOWN}s... (no USB reset)')
             time.sleep(COOLDOWN)
             self.last_frame_time = time.monotonic()
         except Exception as e:

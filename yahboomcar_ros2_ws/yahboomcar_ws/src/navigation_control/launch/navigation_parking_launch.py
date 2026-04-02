@@ -2,10 +2,11 @@
 """
 navigation_parking_launch.py
 
-Launches the full lane-following + parking pipeline:
+Launches the full lane-following + perpendicular reverse parking pipeline:
   1. Lane detection (C++) — camera processing, publishes control signals
   2. Object detection (C++) — LiDAR clustering, publishes /obstacle_summary + /obstacle_zones
-  3. Master parking (C++) — lane following + parking state machine
+  3. Master parking (C++) — lane following + reverse parking state machine
+     SCANNING → PASSING → REVERSE_IN → FORWARD_ADJUST → STRAIGHT_BACK → PARKED
   4. Parking server (Python) — web UI on port 8085
   5. Camera watchdog
 
@@ -41,10 +42,10 @@ def generate_launch_description():
         DeclareLaunchArgument('headless', default_value='true',
             description='Run without GUI windows'),
 
-        # --- Perception: Lane detection ---
+        # --- Perception: Lane detection (U-Net DL) ---
         Node(
             package='lane_detection',
-            executable='image_subscriber',
+            executable='image_subscriber_dl',
             name='line_detection',
             parameters=[{
                 'enable_web_view': enable_web_view,
@@ -70,7 +71,7 @@ def generate_launch_description():
             }],
             output='screen'),
 
-        # --- Control: Master parking ---
+        # --- Control: Master parking (perpendicular reverse) ---
         Node(
             package='navigation_control',
             executable='master_parking',
@@ -79,24 +80,23 @@ def generate_launch_description():
                 'kp_cte': 1.5,
                 'kp_heading': 0.35,
                 'kff': 0.0,
-                'max_speed': 0.18,
+                'max_speed': 0.15,
                 'kv_curve': 0.85,
                 'max_angular': 1.0,
                 'enabled': False,
-                'min_gap': 0.20,
-                'target_front_dist': 0.14,
-                'approach_speed': 0.10,
-                'turn_steer': 0.7,
-                'kt_fwd_time': 1.2,
-                'kt_rev_time': 0.9,
-                'kt_pause': 0.3,
-                'kt_cycles': 3,
-                'k_center': 1.2,
-                'scan_dist_min': 0.15,
-                'scan_dist_max': 0.85,
+                'scan_dist_min': 0.10,
+                'scan_dist_max': 0.40,
+                'min_gap': 0.15,
                 'gap_confirm_frames': 3,
-                'max_entry_time': 20.0,
-                'min_approach_dist': 0.15,
+                'approach_speed': 0.10,
+                'turn_steer': 1.2,
+                'pass_distance': 0.55,
+                'reverse_time': 1.8,
+                'adjust_time': 1.0,
+                'pause_time': 0.4,
+                'maneuver_cycles': 2,
+                'straight_back_dist': 0.16,
+                'k_center': 0.5,
             }],
             output='screen'),
 
@@ -106,7 +106,7 @@ def generate_launch_description():
             condition=IfCondition(enable_web_view),
             output='screen'),
 
-        # --- Watchdog: auto-restart camera ---
+        # --- Watchdog: process-only restart (no USB reset) ---
         ExecuteProcess(
             cmd=['python3', camera_watchdog_script],
             output='screen'),
