@@ -107,7 +107,7 @@ private:
 public:
     MasterObstacles() : Node("master_control") {
         // Lane following params
-        this->declare_parameter("kp_cte", 1.5);
+        this->declare_parameter("kp_cte", 1.7);
         this->declare_parameter("kp_heading", 0.35);
         this->declare_parameter("kff", 0.0);
         this->declare_parameter("max_speed", 0.25);
@@ -119,7 +119,7 @@ public:
         // Obstacle avoidance params
         this->declare_parameter("slow_dist", 1.0);
         this->declare_parameter("stop_dist", 0.6);
-        this->declare_parameter("clear_dist", 0.8);
+        this->declare_parameter("clear_dist", 0.65);
         this->declare_parameter("min_pass_time", 7.0);
         this->declare_parameter("lane_change_time", 3.0);
         this->declare_parameter("lane_change_steer", 0.4);

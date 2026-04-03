@@ -197,9 +197,9 @@ public:
             std::bind(&ImageSubscriber::inertial_tick, this)
         );
 
-        // Camera watchdog: checks every 3s, restarts camera if no frame for 8s
+        // Camera watchdog: checks every 1s, restarts camera if no frame for 3s
         watchdog_timer_ = create_wall_timer(
-            std::chrono::seconds(3),
+            std::chrono::seconds(1),
             std::bind(&ImageSubscriber::watchdog_check, this)
         );
         RCLCPP_INFO(get_logger(), "Camera watchdog + inertial fallback enabled");
@@ -300,6 +300,7 @@ private:
     rclcpp::TimerBase::SharedPtr watchdog_timer_;
     rclcpp::TimerBase::SharedPtr inertial_timer_;
     std::chrono::steady_clock::time_point last_frame_time_;
+    std::chrono::steady_clock::time_point watchdog_recovery_start_;
     bool watchdog_recovering_;
     bool inertial_active_;
 
@@ -371,18 +372,30 @@ private:
     // ========== Camera Watchdog ==========
     void watchdog_check() {
         if (!processing_enabled_) return;
-        if (watchdog_recovering_) return;
 
-        auto elapsed = std::chrono::steady_clock::now() - last_frame_time_;
-        auto secs = std::chrono::duration_cast<std::chrono::seconds>(elapsed).count();
+        auto now = std::chrono::steady_clock::now();
+        auto no_frame_secs = std::chrono::duration_cast<std::chrono::seconds>(
+            now - last_frame_time_).count();
 
-        if (secs < 8) return;
+        // If recovering, check if recovery failed (>15s) and retry
+        if (watchdog_recovering_) {
+            auto recovery_secs = std::chrono::duration_cast<std::chrono::seconds>(
+                now - watchdog_recovery_start_).count();
+            if (recovery_secs > 15) {
+                RCLCPP_ERROR(get_logger(),
+                    "WATCHDOG: Recovery failed after %lds, retrying", recovery_secs);
+                watchdog_recovering_ = false;  // allow retry
+            } else {
+                return;
+            }
+        }
+
+        if (no_frame_secs < 2) return;
 
         watchdog_recovering_ = true;
-        RCLCPP_WARN(get_logger(), "WATCHDOG: No frame for %lds — resetting USB hub 1-2.3", secs);
+        watchdog_recovery_start_ = now;
+        RCLCPP_WARN(get_logger(), "WATCHDOG: No frame for %lds — launching recovery", no_frame_secs);
 
-        // Launch recovery script in background (non-blocking)
-        // Script resets hub 1-2.3 and relaunches camera, LiDAR, and chassis driver
         std::system("nohup /home/jetson/camera_recovery.sh > /dev/null 2>&1 &");
 
         RCLCPP_WARN(get_logger(), "WATCHDOG: Recovery script launched in background");

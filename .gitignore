@@ -5,3 +5,12 @@ yahboomcar_ros2_ws/yahboomcar_ws/log/
 
 # External reference project
 TMR-2021-AutoModelCar-AVIM/
+
+# Windows Zone.Identifier metadata
+*:Zone.Identifier
+
+# Python cache
+__pycache__/
+
+# Claude Code local config
+.claude/

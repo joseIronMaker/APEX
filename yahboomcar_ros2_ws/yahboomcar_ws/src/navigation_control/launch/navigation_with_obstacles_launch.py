@@ -71,7 +71,7 @@ def generate_launch_description():
             executable='master_obstacles',
             name='master_control',
             parameters=[{
-                'kp_cte': 1.5,
+                'kp_cte': 1.7,
                 'kp_heading': 0.35,
                 'kff': 0.0,
                 'max_speed': 0.25,
@@ -81,7 +81,7 @@ def generate_launch_description():
                 'enabled': False,
                 'slow_dist': 1.0,
                 'stop_dist': 0.6,
-                'clear_dist': 0.8,
+                'clear_dist': 0.65,
                 'min_pass_time': 7.0,
                 'lane_change_time': 3.0,
                 'return_lane_change_time': 3.0,

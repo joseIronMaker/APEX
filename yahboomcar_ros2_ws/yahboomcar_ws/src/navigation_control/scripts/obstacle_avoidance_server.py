@@ -210,11 +210,11 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   </div>
 
   <div class="param-group">
-    <label>Clear Distance (m) <span class="val" id="v_clear_dist">0.80</span></label>
+    <label>Clear Distance (m) <span class="val" id="v_clear_dist">0.65</span></label>
     <div class="slider-row">
-      <input type="range" id="clear_dist" min="0.3" max="2.0" step="0.05" value="0.80"
+      <input type="range" id="clear_dist" min="0.3" max="2.0" step="0.05" value="0.65"
              oninput="updateParam(this,'clear_dist')">
-      <input type="number" id="n_clear_dist" min="0.3" max="2.0" step="0.01" value="0.80"
+      <input type="number" id="n_clear_dist" min="0.3" max="2.0" step="0.01" value="0.65"
              onchange="syncParam('clear_dist',this.value)">
     </div>
     <div class="hint">Distancia libre a la izquierda para iniciar rebase</div>
@@ -536,7 +536,7 @@ class ObstacleAvoidanceNode(Node):
         super().__init__('obstacle_avoidance_server')
         self.nav_enabled = False
         self._param_cache = {
-            'slow_dist': 1.0, 'stop_dist': 0.6, 'clear_dist': 0.8,
+            'slow_dist': 1.0, 'stop_dist': 0.6, 'clear_dist': 0.65,
             'min_pass_time': 7.0, 'lane_change_time': 3.0,
             'return_lane_change_time': 3.0, 'lane_change_steer': 0.4,
             'post_pass_delay': 1.0, 'max_speed': 0.25,
