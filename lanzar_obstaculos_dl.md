@@ -10,7 +10,7 @@ Mismos topics, mismos parametros, mismo Master.cpp — solo cambia la deteccion 
 - Robot Yahboom ROSMASTER-A1 con Jetson Orin Nano Super encendido
 - SSH: `jetson@192.168.0.187` (password: `yahboom`)
 - `sshpass` instalado en WSL
-- TensorRT engine: `~/lane_model/unet_v2_lane_fp16.engine` (U-Net v2, ya generado)
+- TensorRT engine: `~/lane_model/unet_v3_lane_fp16.engine` (U-Net v3, ya generado)
 
 ---
 
@@ -72,7 +72,7 @@ Debe mostrar `average rate: ~7-10`.
 ```bash
 # U-Net lane detection (C++ TensorRT)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run lane_detection image_subscriber_dl --ros-args -p engine_path:=/home/jetson/lane_model/unet_v2_lane_fp16.engine -p enable_web_view:=true -p headless:=true' > /tmp/dl_lane.log 2>&1 &"
+  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run lane_detection image_subscriber_dl --ros-args -p engine_path:=/home/jetson/lane_model/unet_v3_lane_fp16.engine -p enable_web_view:=true -p headless:=true' > /tmp/dl_lane.log 2>&1 &"
 
 # Object detection (LiDAR)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
@@ -94,7 +94,7 @@ sleep 8 && sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0
 ```
 Debe mostrar estos nodos:
 ```
-/line_detection          ← U-Net DL v2 (image_subscriber_dl) + watchdog + inertial fallback
+/line_detection          ← U-Net DL v3 (image_subscriber_dl) + watchdog + inertial fallback
 /object_detection_pcl
 /master_control
 /obstacle_avoidance_server
@@ -176,7 +176,7 @@ Verificar que la camara publica (Paso 3). Verificar log del DL:
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "tail -20 /tmp/dl_lane.log"
 ```
-Si dice "Failed to load U-Net engine", verificar que existe `~/lane_model/unet_v2_lane_fp16.engine`.
+Si dice "Failed to load U-Net engine", verificar que existe `~/lane_model/unet_v3_lane_fp16.engine`.
 
 ### Ver logs
 ```bash
@@ -221,11 +221,11 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
 ```bash
 # Copiar ONNX desde PC de entrenamiento
 sshpass -p 'yahboom' scp -o StrictHostKeyChecking=no \
-  /home/jose/APEX/unet_training/models/v2/unet_v2_lane.onnx \
-  /home/jose/APEX/unet_training/models/v2/unet_v2_lane.onnx.data \
+  /home/jose/APEX/unet_training/models/v3/output/unet_v3_lane.onnx \
+  /home/jose/APEX/unet_training/models/v3/output/unet_v3_lane.onnx.data \
   jetson@192.168.0.187:~/lane_model/
 
-# Convertir a TensorRT en el Jetson
+# Convertir a TensorRT en el Jetson (~2 min)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "/usr/src/tensorrt/bin/trtexec --onnx=~/lane_model/unet_v2_lane.onnx --saveEngine=~/lane_model/unet_v2_lane_fp16.engine --fp16"
+  "/usr/src/tensorrt/bin/trtexec --onnx=/home/jetson/lane_model/unet_v3_lane.onnx --saveEngine=/home/jetson/lane_model/unet_v3_lane_fp16.engine --fp16"
 ```

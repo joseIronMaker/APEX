@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>UNet Lane Detection — Visualizer</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #1a1a2e; color: #eee; font-family: 'Segoe UI', sans-serif; }
+
+  .header { background: #16213e; padding: 20px; text-align: center; border-bottom: 2px solid #0f3460; }
+  .header h1 { font-size: 1.5em; color: #e94560; }
+  .header p { color: #888; margin-top: 5px; font-size: 0.9em; }
+
+  .controls { background: #16213e; padding: 15px 20px; display: flex; gap: 15px; align-items: center; flex-wrap: wrap; border-bottom: 1px solid #0f3460; }
+  .controls label { color: #aaa; font-size: 0.85em; }
+  .controls select, .controls input[type="range"] { background: #1a1a2e; color: #eee; border: 1px solid #0f3460; padding: 5px 10px; border-radius: 4px; }
+  .controls select { min-width: 200px; }
+  .controls input[type="range"] { width: 120px; }
+  .controls .btn { background: #e94560; color: white; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; font-size: 0.85em; }
+  .controls .btn:hover { background: #c73651; }
+  .controls .btn.secondary { background: #0f3460; }
+  .controls .btn.secondary:hover { background: #1a4a8a; }
+
+  .viewer { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; padding: 10px; max-width: 1400px; margin: 0 auto; }
+  .viewer.single { grid-template-columns: 1fr; max-width: 500px; }
+  .viewer.side-by-side { grid-template-columns: repeat(2, 1fr); max-width: 900px; }
+
+  .panel { position: relative; background: #111; border-radius: 4px; overflow: hidden; }
+  .panel canvas { width: 100%; display: block; image-rendering: pixelated; }
+  .panel .label { position: absolute; top: 5px; left: 5px; background: rgba(0,0,0,0.7); color: #fff; padding: 3px 8px; border-radius: 3px; font-size: 0.75em; }
+
+  .nav { display: flex; justify-content: center; gap: 10px; padding: 15px; }
+  .nav .btn { background: #0f3460; color: white; border: none; padding: 10px 20px; border-radius: 4px; cursor: pointer; font-size: 1em; }
+  .nav .btn:hover { background: #1a4a8a; }
+  .nav .btn:disabled { opacity: 0.3; cursor: not-allowed; }
+  .nav span { line-height: 40px; color: #888; min-width: 100px; text-align: center; }
+
+  .stats { background: #16213e; padding: 10px 20px; display: flex; gap: 20px; justify-content: center; font-size: 0.85em; border-top: 1px solid #0f3460; }
+  .stats .stat { color: #aaa; }
+  .stats .stat b { color: #e94560; }
+  .stat-left b { color: #ff7800 !important; }
+  .stat-right b { color: #0096ff !important; }
+
+  .loader { text-align: center; padding: 60px; color: #888; }
+  .loader .spinner { display: inline-block; width: 30px; height: 30px; border: 3px solid #333; border-top-color: #e94560; border-radius: 50%; animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .drop-zone { border: 2px dashed #0f3460; border-radius: 8px; padding: 40px; text-align: center; margin: 20px; color: #666; transition: all 0.3s; }
+  .drop-zone.over { border-color: #e94560; color: #e94560; background: rgba(233,69,96,0.05); }
+
+  .overlay-slider { display: flex; align-items: center; gap: 8px; }
+  .overlay-slider span { font-size: 0.8em; color: #888; min-width: 30px; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>UNet Lane Detection — Visualizer</h1>
+  <p id="info">Load a data directory to start</p>
+</div>
+
+<div class="controls">
+  <label>View:
+    <select id="viewMode">
+      <option value="all">All 4 panels</option>
+      <option value="overlay-only">Overlay only</option>
+      <option value="pred-vs-gt">Prediction vs Ground Truth</option>
+      <option value="input-overlay">Input vs Overlay</option>
+    </select>
+  </label>
+  <label>Filter:
+    <select id="filterType">
+      <option value="original">Originals only</option>
+      <option value="bright">Bright</option>
+      <option value="dark">Dark</option>
+      <option value="noise">Noise</option>
+      <option value="blur">Blur</option>
+      <option value="flip">Flipped</option>
+      <option value="all">All images</option>
+    </select>
+  </label>
+  <div class="overlay-slider">
+    <label>Opacity:</label>
+    <input type="range" id="overlayAlpha" min="0" max="100" value="40">
+    <span id="alphaVal">40%</span>
+  </div>
+  <label>Zoom:
+    <select id="zoomLevel">
+      <option value="1">1x</option>
+      <option value="2">2x</option>
+      <option value="3" selected>3x</option>
+      <option value="4">4x</option>
+    </select>
+  </label>
+  <button class="btn secondary" onclick="document.getElementById('dirInput').click()">Load Images</button>
+  <input type="file" id="dirInput" webkitdirectory multiple hidden>
+  <button class="btn secondary" onclick="document.getElementById('pngInput').click()">Load PNGs</button>
+  <input type="file" id="pngInput" accept=".png" multiple hidden>
+</div>
+
+<div id="content">
+  <div class="drop-zone" id="dropZone">
+    <p>Drag & drop your <b>images/</b> and <b>masks/</b> folders here</p>
+    <p style="margin-top:10px; font-size:0.85em;">Or use the "Load Images" button above to select the data directory</p>
+    <p style="margin-top:15px; font-size:0.8em; color:#555;">Expected structure: data/images/*.png + data/masks/*.png</p>
+  </div>
+</div>
+
+<div class="nav" id="navBar" style="display:none">
+  <button class="btn" id="btnFirst" onclick="goFirst()">|&lt;</button>
+  <button class="btn" id="btnPrev" onclick="goPrev()">&lt; Prev</button>
+  <span id="counter">0 / 0</span>
+  <button class="btn" id="btnNext" onclick="goNext()">Next &gt;</button>
+  <button class="btn" id="btnLast" onclick="goLast()">&gt;|</button>
+</div>
+
+<div class="stats" id="statsBar" style="display:none">
+  <div class="stat">File: <b id="statFile">-</b></div>
+  <div class="stat stat-left">Left px: <b id="statLeft">-</b></div>
+  <div class="stat stat-right">Right px: <b id="statRight">-</b></div>
+  <div class="stat">IoU Left: <b id="statIoUL">-</b></div>
+  <div class="stat">IoU Right: <b id="statIoUR">-</b></div>
+</div>
+
+<script>
+const COLORS = { left: [255, 120, 0], right: [0, 150, 255] };
+let images = {}, masks = {}, preds = {};
+let fileList = [], filtered = [];
+let currentIdx = 0;
+
+// File loading
+document.getElementById('dirInput').addEventListener('change', e => loadFiles(e.target.files));
+document.getElementById('pngInput').addEventListener('change', e => loadFiles(e.target.files));
+
+const dz = document.getElementById('dropZone');
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('over'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('over'));
+dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('over'); loadFiles(e.dataTransfer.files); });
+
+document.getElementById('viewMode').addEventListener('change', () => render());
+document.getElementById('filterType').addEventListener('change', () => { applyFilter(); currentIdx = 0; render(); });
+document.getElementById('overlayAlpha').addEventListener('input', e => {
+  document.getElementById('alphaVal').textContent = e.target.value + '%';
+  render();
+});
+document.getElementById('zoomLevel').addEventListener('change', () => render());
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight' || e.key === 'd') goNext();
+  else if (e.key === 'ArrowLeft' || e.key === 'a') goPrev();
+  else if (e.key === 'Home') goFirst();
+  else if (e.key === 'End') goLast();
+});
+
+function loadFiles(fileListRaw) {
+  images = {}; masks = {}; preds = {};
+  const files = Array.from(fileListRaw);
+
+  let pending = 0;
+  const total = files.filter(f => f.name.endsWith('.png')).length;
+
+  document.getElementById('content').innerHTML = '<div class="loader"><div class="spinner"></div><p id="loadProgress">Loading 0 / ' + total + '</p></div>';
+  let loaded = 0;
+
+  files.forEach(file => {
+    if (!file.name.endsWith('.png')) return;
+
+    const path = file.webkitRelativePath || file.name;
+    const isImage = path.includes('images/') || path.includes('images\\');
+    const isMask = path.includes('masks/') || path.includes('masks\\');
+    const isPred = path.includes('preds/') || path.includes('preds\\');
+
+    if (!isImage && !isMask && !isPred) return;
+
+    pending++;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        const name = file.name;
+        if (isImage) images[name] = img;
+        else if (isMask) masks[name] = img;
+        else if (isPred) preds[name] = img;
+
+        loaded++;
+        const p = document.getElementById('loadProgress');
+        if (p) p.textContent = `Loading ${loaded} / ${total}`;
+
+        pending--;
+        if (pending === 0) onAllLoaded();
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+
+  if (pending === 0) {
+    document.getElementById('content').innerHTML = '<div class="drop-zone"><p>No PNG files found</p></div>';
+  }
+}
+
+function onAllLoaded() {
+  fileList = Object.keys(images).filter(f => masks[f]).sort();
+  document.getElementById('info').textContent =
+    `${Object.keys(images).length} images, ${Object.keys(masks).length} masks` +
+    (Object.keys(preds).length ? `, ${Object.keys(preds).length} predictions` : ' (no predictions folder)');
+
+  applyFilter();
+  currentIdx = 0;
+
+  document.getElementById('content').innerHTML = '<div class="viewer" id="viewer"></div>';
+  document.getElementById('navBar').style.display = 'flex';
+  document.getElementById('statsBar').style.display = 'flex';
+  render();
+}
+
+function applyFilter() {
+  const ft = document.getElementById('filterType').value;
+  if (ft === 'all') {
+    filtered = [...fileList];
+  } else if (ft === 'original') {
+    filtered = fileList.filter(f => !/_(?:flip|dark|bright|lowcon|highcon|gdark|gbright|noise|blur)/.test(f));
+  } else {
+    filtered = fileList.filter(f => f.includes('_' + ft));
+  }
+  if (currentIdx >= filtered.length) currentIdx = 0;
+  document.getElementById('counter').textContent = filtered.length > 0 ? `${currentIdx + 1} / ${filtered.length}` : '0 / 0';
+}
+
+function imgToCanvas(img, zoom) {
+  const c = document.createElement('canvas');
+  c.width = img.width * zoom;
+  c.height = img.height * zoom;
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, 0, 0, c.width, c.height);
+  return c;
+}
+
+function getPixelData(img) {
+  const c = document.createElement('canvas');
+  c.width = img.width; c.height = img.height;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(img, 0, 0);
+  return ctx.getImageData(0, 0, c.width, c.height);
+}
+
+function colorizeMask(maskImg, zoom) {
+  const data = getPixelData(maskImg);
+  const c = document.createElement('canvas');
+  c.width = maskImg.width; c.height = maskImg.height;
+  const ctx = c.getContext('2d');
+  const out = ctx.createImageData(c.width, c.height);
+
+  for (let i = 0; i < data.data.length; i += 4) {
+    const v = data.data[i]; // grayscale value = class
+    if (v === 1) { out.data[i] = 255; out.data[i+1] = 120; out.data[i+2] = 0; out.data[i+3] = 255; }
+    else if (v === 2) { out.data[i] = 0; out.data[i+1] = 150; out.data[i+2] = 255; out.data[i+3] = 255; }
+    else { out.data[i] = 0; out.data[i+1] = 0; out.data[i+2] = 0; out.data[i+3] = 255; }
+  }
+  ctx.putImageData(out, 0, 0);
+
+  const zoomed = document.createElement('canvas');
+  zoomed.width = c.width * zoom; zoomed.height = c.height * zoom;
+  const zctx = zoomed.getContext('2d');
+  zctx.imageSmoothingEnabled = false;
+  zctx.drawImage(c, 0, 0, zoomed.width, zoomed.height);
+  return zoomed;
+}
+
+function makeOverlay(imgEl, maskImg, alpha, zoom) {
+  const c = document.createElement('canvas');
+  const w = imgEl.width, h = imgEl.height;
+  c.width = w * zoom; c.height = h * zoom;
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(imgEl, 0, 0, c.width, c.height);
+
+  const maskCanvas = colorizeMask(maskImg, 1);
+  const tmpC = document.createElement('canvas');
+  tmpC.width = c.width; tmpC.height = c.height;
+  const tmpCtx = tmpC.getContext('2d');
+  tmpCtx.imageSmoothingEnabled = false;
+  tmpCtx.drawImage(maskCanvas, 0, 0, c.width, c.height);
+
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(tmpC, 0, 0);
+  ctx.globalAlpha = 1.0;
+  return c;
+}
+
+function computeIoU(gtImg, predImg, cls) {
+  if (!predImg) return null;
+  const gt = getPixelData(gtImg);
+  const pr = getPixelData(predImg);
+  let inter = 0, union = 0;
+  for (let i = 0; i < gt.data.length; i += 4) {
+    const g = gt.data[i] === cls;
+    const p = pr.data[i] === cls;
+    if (g || p) union++;
+    if (g && p) inter++;
+  }
+  return union === 0 ? 0 : inter / union;
+}
+
+function countPixels(maskImg, cls) {
+  const d = getPixelData(maskImg);
+  let count = 0;
+  for (let i = 0; i < d.data.length; i += 4) if (d.data[i] === cls) count++;
+  return count;
+}
+
+function render() {
+  if (filtered.length === 0) return;
+
+  const fname = filtered[currentIdx];
+  const img = images[fname];
+  const mask = masks[fname];
+  const pred = preds[fname] || mask; // use mask as "pred" if no preds folder
+  const hasPred = !!preds[fname];
+
+  const mode = document.getElementById('viewMode').value;
+  const alpha = parseInt(document.getElementById('overlayAlpha').value) / 100;
+  const zoom = parseInt(document.getElementById('zoomLevel').value);
+
+  const viewer = document.getElementById('viewer');
+  viewer.innerHTML = '';
+  viewer.className = 'viewer';
+
+  const panels = [];
+
+  if (mode === 'all') {
+    panels.push({ label: 'Input', canvas: imgToCanvas(img, zoom) });
+    panels.push({ label: 'Ground Truth', canvas: colorizeMask(mask, zoom) });
+    if (hasPred) panels.push({ label: 'Prediction', canvas: colorizeMask(pred, zoom) });
+    panels.push({ label: 'Overlay', canvas: makeOverlay(img, hasPred ? pred : mask, alpha, zoom) });
+    if (!hasPred) viewer.style.gridTemplateColumns = 'repeat(3, 1fr)';
+    else viewer.style.gridTemplateColumns = 'repeat(4, 1fr)';
+  } else if (mode === 'overlay-only') {
+    viewer.classList.add('single');
+    panels.push({ label: 'Overlay', canvas: makeOverlay(img, hasPred ? pred : mask, alpha, zoom) });
+  } else if (mode === 'pred-vs-gt') {
+    viewer.classList.add('side-by-side');
+    panels.push({ label: 'Ground Truth', canvas: colorizeMask(mask, zoom) });
+    panels.push({ label: hasPred ? 'Prediction' : 'Ground Truth', canvas: colorizeMask(hasPred ? pred : mask, zoom) });
+  } else if (mode === 'input-overlay') {
+    viewer.classList.add('side-by-side');
+    panels.push({ label: 'Input', canvas: imgToCanvas(img, zoom) });
+    panels.push({ label: 'Overlay', canvas: makeOverlay(img, hasPred ? pred : mask, alpha, zoom) });
+  }
+
+  panels.forEach(p => {
+    const div = document.createElement('div');
+    div.className = 'panel';
+    div.appendChild(p.canvas);
+    const lbl = document.createElement('div');
+    lbl.className = 'label';
+    lbl.textContent = p.label;
+    div.appendChild(lbl);
+    viewer.appendChild(div);
+  });
+
+  // Stats
+  document.getElementById('counter').textContent = `${currentIdx + 1} / ${filtered.length}`;
+  document.getElementById('statFile').textContent = fname;
+  document.getElementById('statLeft').textContent = countPixels(mask, 1);
+  document.getElementById('statRight').textContent = countPixels(mask, 2);
+
+  if (hasPred) {
+    const iouL = computeIoU(mask, pred, 1);
+    const iouR = computeIoU(mask, pred, 2);
+    document.getElementById('statIoUL').textContent = iouL !== null ? iouL.toFixed(4) : '-';
+    document.getElementById('statIoUR').textContent = iouR !== null ? iouR.toFixed(4) : '-';
+  } else {
+    document.getElementById('statIoUL').textContent = 'no preds';
+    document.getElementById('statIoUR').textContent = 'no preds';
+  }
+
+  // Nav buttons
+  document.getElementById('btnPrev').disabled = currentIdx === 0;
+  document.getElementById('btnFirst').disabled = currentIdx === 0;
+  document.getElementById('btnNext').disabled = currentIdx >= filtered.length - 1;
+  document.getElementById('btnLast').disabled = currentIdx >= filtered.length - 1;
+}
+
+function goNext() { if (currentIdx < filtered.length - 1) { currentIdx++; render(); } }
+function goPrev() { if (currentIdx > 0) { currentIdx--; render(); } }
+function goFirst() { currentIdx = 0; render(); }
+function goLast() { currentIdx = filtered.length - 1; render(); }
+</script>
+</body>
+</html>

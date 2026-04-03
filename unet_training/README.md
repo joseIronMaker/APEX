@@ -127,7 +127,7 @@ python tools/evaluate_v2.py
 
 ```bash
 # Copiar ONNX
-scp models/v2/unet_v2_lane.onnx jetson@192.168.0.187:~/lane_model/
+scp models/v2/unet_v2_lane.onnx jetson@192.168.1.171:~/lane_model/
 
 # Convertir a TensorRT FP16 (en el Jetson)
 trtexec --onnx=unet_v2_lane.onnx --saveEngine=unet_v2_lane_fp16.engine --fp16
