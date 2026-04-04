@@ -345,53 +345,49 @@ private:
     }
 
     // ═══════════════════════════════════════════════════════════
-    // PULL_OUT: reverse + steer → CW rotation until LiDAR sees gap
+    // PULL_OUT: reverse + steer → CW rotation into the gap
     //
     //   pub(-speed, +steer) → CW yaw (proven on Yahboom).
-    //   Front sweeps to face the parking gap.
+    //   Robot arcs backward into the gap.
     //
-    //   Checks LiDAR EVERY TICK from the start — no time gates.
-    //   Terminates when 2 objects with gap ≥ min_gap are visible,
-    //   meaning the LiDAR now faces the gap entrance.
+    //   Stops when LiDAR detects something on either side (ld_ or rd_
+    //   < 0.35m) — that means the robot is between the two objects.
+    //   Minimum 1s before checking (let arc start).
     // ═══════════════════════════════════════════════════════════
     void doPullOut() {
-        pub(-as_, ts_);   // reverse + positive angular.z → CW yaw
+        // First 0.3s: center servo
+        if (dtS() < 0.3) { stp(); return; }
+        // Next 1.0s: straight reverse to clear car1 (+10cm)
+        if (dtS() < 1.3) {
+            pub(-as_, 0.0);
+            return;
+        }
+        // Arc: reverse + CW, but straighten if too close to car1 on right
+        if (rd_ < 0.10)
+            pub(-as_, 0.0);   // too close to car1, straight reverse
+        else
+            pub(-as_, ts_);   // normal arc
 
-        // Check LiDAR: 2 objects with gap visible?
-        auto objs = allObjsInRange();
-        if (objs.size() >= 2) {
-            std::sort(objs.begin(), objs.end(),
-                      [](auto& a, auto& b) { return a.a > b.a; });
-            for (size_t i = 0; i + 1 < objs.size(); i++) {
-                double g = gapDist(objs[i], objs[i + 1]);
-                if (g >= mg_) {
-                    pullout_count_++;
-                    if (pullout_count_ >= gcf_) {
-                        RCLCPP_INFO(get_logger(),
-                            "PULL_OUT: gap visible! %.2fm  o1=%.2fm@%.0f° o2=%.2fm@%.0f°",
-                            g, objs[i].d, objs[i].a, objs[i+1].d, objs[i+1].a);
-                        drive_dist_ = 0;
-                        goPause(ParkState::DRIVE_IN);
-                        return;
-                    }
-                    break;
-                }
-            }
-        } else {
-            pullout_count_ = 0;
+        // After 2.3s total, check if sides detect objects = inside the gap
+        if (dtS() >= 2.3 && (rd_ < 0.35 || ld_ < 0.35)) {
+            stp();
+            RCLCPP_INFO(get_logger(),
+                "PULL_OUT: side detected! L=%.2f R=%.2f -> PARKED", ld_, rd_);
+            go(ParkState::PARKED);
+            return;
         }
 
-        // Safety timeout only
+        // Safety timeout
         if (dtS() >= pomx_) {
-            RCLCPP_WARN(get_logger(), "PULL_OUT timeout (%.1fs) -> DRIVE_IN", pomx_);
-            drive_dist_ = 0;
-            goPause(ParkState::DRIVE_IN);
+            RCLCPP_WARN(get_logger(), "PULL_OUT timeout (%.1fs) -> PARKED", pomx_);
+            stp();
+            go(ParkState::PARKED);
             return;
         }
 
         if (it_ % 10 == 0)
-            RCLCPP_INFO(get_logger(), "PULL_OUT: t=%.1f objs=%zu cnt=%d F=%.2f",
-                        dtS(), objs.size(), pullout_count_, fd_);
+            RCLCPP_INFO(get_logger(), "PULL_OUT: t=%.1f L=%.2f R=%.2f F=%.2f",
+                        dtS(), ld_, rd_, fd_);
     }
 
     // ═══════════════════════════════════════════════════════════
