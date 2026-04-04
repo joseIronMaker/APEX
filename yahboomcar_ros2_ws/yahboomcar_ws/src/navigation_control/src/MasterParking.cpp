@@ -67,7 +67,7 @@ public:
 
         // Maneuver
         declare_parameter("approach_speed", 0.10);
-        declare_parameter("turn_steer", 1.2);
+        declare_parameter("turn_steer", 0.765);
         declare_parameter("pause_time", 0.4);
         declare_parameter("k_center", 0.5);
         declare_parameter("pullout_max_time", 8.0);   // safety timeout only
@@ -357,8 +357,8 @@ private:
     void doPullOut() {
         // First 0.3s: center servo
         if (dtS() < 0.3) { stp(); return; }
-        // Arc: reverse + CW (0.75 clears car1, tighter than 0.7)
-        pub(-as_, 0.75);
+        // Arc: reverse + CW (ts_ = turn_steer param)
+        pub(-as_, ts_);
 
         // After 1.5s, check if BOTH sides detect objects = between the two cars
         if (dtS() >= 1.5 && rd_ < 0.80 && ld_ < 0.80) {

@@ -219,11 +219,11 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   </div>
 
   <div class="param-group">
-    <label>Turn Steer <span class="val" id="v_turn_steer">0.70</span></label>
+    <label>Turn Steer <span class="val" id="v_turn_steer">0.765</span></label>
     <div class="slider-row">
-      <input type="range" id="turn_steer" min="0.2" max="1.5" step="0.05" value="0.70"
+      <input type="range" id="turn_steer" min="0.2" max="1.5" step="0.005" value="0.765"
              oninput="updateParam(this,'turn_steer')">
-      <input type="number" id="n_turn_steer" min="0.2" max="1.5" step="0.01" value="0.70"
+      <input type="number" id="n_turn_steer" min="0.2" max="1.5" step="0.005" value="0.765"
              onchange="syncParam('turn_steer',this.value)">
     </div>
     <div class="hint">Angular.z durante reversa y ajuste (mas alto = giro mas cerrado)</div>
@@ -553,7 +553,7 @@ class ParkingServerNode(Node):
         super().__init__('parking_server')
         self.nav_enabled = False
         self._param_cache = {
-            'min_gap': 0.15, 'approach_speed': 0.10, 'turn_steer': 1.20,
+            'min_gap': 0.15, 'approach_speed': 0.10, 'turn_steer': 0.765,
             'pause_time': 0.4, 'k_center': 0.50,
             'pullout_max_time': 8.0, 'target_depth': 0.12,
             'scan_dist_max': 0.40, 'max_speed': 0.15,
