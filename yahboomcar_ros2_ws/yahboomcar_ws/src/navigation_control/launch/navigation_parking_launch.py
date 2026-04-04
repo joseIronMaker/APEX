@@ -2,11 +2,11 @@
 """
 navigation_parking_launch.py
 
-Launches the full lane-following + perpendicular reverse parking pipeline:
+Launches the full lane-following + perpendicular forward parking pipeline:
   1. Lane detection (C++) — camera processing, publishes control signals
   2. Object detection (C++) — LiDAR clustering, publishes /obstacle_summary + /obstacle_zones
-  3. Master parking (C++) — lane following + reverse parking state machine
-     SCANNING → PASSING → REVERSE_IN → FORWARD_ADJUST → STRAIGHT_BACK → PARKED
+  3. Master parking (C++) — lane following + LiDAR-guided forward parking state machine
+     SCANNING → PASSING → PULL_OUT → DRIVE_IN → PARKED
   4. Parking server (Python) — web UI on port 8085
   5. Camera watchdog
 
@@ -71,7 +71,7 @@ def generate_launch_description():
             }],
             output='screen'),
 
-        # --- Control: Master parking (perpendicular reverse) ---
+        # --- Control: Master parking (LiDAR-guided forward) ---
         Node(
             package='navigation_control',
             executable='master_parking',
@@ -91,12 +91,10 @@ def generate_launch_description():
                 'approach_speed': 0.10,
                 'turn_steer': 1.2,
                 'pass_distance': 0.55,
-                'reverse_time': 1.5,
-                'adjust_time': 1.0,
                 'pause_time': 0.4,
-                'maneuver_cycles': 2,
-                'straight_back_dist': 0.40,
                 'k_center': 0.5,
+                'pullout_max_time': 8.0,
+                'target_depth': 0.12,
             }],
             output='screen'),
 

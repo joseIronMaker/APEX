@@ -43,7 +43,7 @@ obstacle_lock = threading.Lock()
 park_state = [0]  # ParkState enum value
 park_state_lock = threading.Lock()
 
-STATE_NAMES = {0: 'SCANNING', 1: 'PASSING', 2: 'REVERSE', 3: 'ADJUST', 4: 'BACK', 5: 'PARKED'}
+STATE_NAMES = {0: 'SCANNING', 1: 'PASSING', 2: 'PULL_OUT', 3: 'DRIVE_IN', 4: 'PARKED'}
 
 ros_node = None
 
@@ -94,9 +94,8 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
 .state-val { font-size: 1.6em; font-weight: bold; font-family: monospace; margin-top: 4px; }
 .state-val.SCANNING { color: #f0883e; }
 .state-val.PASSING { color: #9e6a03; }
-.state-val.REVERSE { color: #1f6feb; }
-.state-val.ADJUST { color: #6e40c9; }
-.state-val.BACK { color: #da7726; }
+.state-val.PULL_OUT { color: #1f6feb; }
+.state-val.DRIVE_IN { color: #6e40c9; }
 .state-val.PARKED { color: #3fb950; }
 
 .distances { flex: 2; background: #161b22; border: 1px solid #30363d;
@@ -231,36 +230,25 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   </div>
 
   <div class="param-group">
-    <label>Pass Distance (m) <span class="val" id="v_pass_distance">0.28</span></label>
+    <label>Pass Distance (m) <span class="val" id="v_pass_distance">0.55</span></label>
     <div class="slider-row">
-      <input type="range" id="pass_distance" min="0.10" max="0.60" step="0.01" value="0.28"
+      <input type="range" id="pass_distance" min="0.20" max="1.20" step="0.05" value="0.55"
              oninput="updateParam(this,'pass_distance')">
-      <input type="number" id="n_pass_distance" min="0.10" max="0.60" step="0.01" value="0.28"
+      <input type="number" id="n_pass_distance" min="0.20" max="1.20" step="0.01" value="0.55"
              onchange="syncParam('pass_distance',this.value)">
     </div>
-    <div class="hint">Distancia a recorrer despues de detectar gap antes de revertir</div>
+    <div class="hint">Distancia a recorrer despues de detectar gap antes de girar</div>
   </div>
 
   <div class="param-group">
-    <label>Reverse Time (s) <span class="val" id="v_reverse_time">1.80</span></label>
+    <label>Pull-out Max Time (s) <span class="val" id="v_pullout_max_time">8.00</span></label>
     <div class="slider-row">
-      <input type="range" id="reverse_time" min="0.5" max="4.0" step="0.1" value="1.80"
-             oninput="updateParam(this,'reverse_time')">
-      <input type="number" id="n_reverse_time" min="0.5" max="4.0" step="0.1" value="1.80"
-             onchange="syncParam('reverse_time',this.value)">
+      <input type="range" id="pullout_max_time" min="3.0" max="15.0" step="0.5" value="8.00"
+             oninput="updateParam(this,'pullout_max_time')">
+      <input type="number" id="n_pullout_max_time" min="3.0" max="15.0" step="0.1" value="8.00"
+             onchange="syncParam('pullout_max_time',this.value)">
     </div>
-    <div class="hint">Duracion de reversa+giro derecho (trasera entra al hueco)</div>
-  </div>
-
-  <div class="param-group">
-    <label>Adjust Time (s) <span class="val" id="v_adjust_time">1.00</span></label>
-    <div class="slider-row">
-      <input type="range" id="adjust_time" min="0.3" max="3.0" step="0.1" value="1.00"
-             oninput="updateParam(this,'adjust_time')">
-      <input type="number" id="n_adjust_time" min="0.3" max="3.0" step="0.1" value="1.00"
-             onchange="syncParam('adjust_time',this.value)">
-    </div>
-    <div class="hint">Duracion de adelante+giro izquierdo (alinear perpendicular)</div>
+    <div class="hint">Safety timeout de pull-out (transicion real es por LiDAR)</div>
   </div>
 
   <div class="param-group">
@@ -275,25 +263,14 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   </div>
 
   <div class="param-group">
-    <label>Maneuver Cycles <span class="val" id="v_maneuver_cycles">2</span></label>
+    <label>Target Depth (m) <span class="val" id="v_target_depth">0.25</span></label>
     <div class="slider-row">
-      <input type="range" id="maneuver_cycles" min="1" max="5" step="1" value="2"
-             oninput="updateParam(this,'maneuver_cycles')">
-      <input type="number" id="n_maneuver_cycles" min="1" max="5" step="1" value="2"
-             onchange="syncParam('maneuver_cycles',this.value)">
+      <input type="range" id="target_depth" min="0.06" max="0.50" step="0.01" value="0.25"
+             oninput="updateParam(this,'target_depth')">
+      <input type="number" id="n_target_depth" min="0.06" max="0.50" step="0.01" value="0.25"
+             onchange="syncParam('target_depth',this.value)">
     </div>
-    <div class="hint">Repeticiones de reversa+ajuste antes de entrar recto</div>
-  </div>
-
-  <div class="param-group">
-    <label>Straight Back Dist (m) <span class="val" id="v_straight_back_dist">0.16</span></label>
-    <div class="slider-row">
-      <input type="range" id="straight_back_dist" min="0.05" max="0.40" step="0.01" value="0.16"
-             oninput="updateParam(this,'straight_back_dist')">
-      <input type="number" id="n_straight_back_dist" min="0.05" max="0.40" step="0.01" value="0.16"
-             onchange="syncParam('straight_back_dist',this.value)">
-    </div>
-    <div class="hint">Distancia de reversa recta final (gap 60cm - robot 30cm - pared 14cm)</div>
+    <div class="hint">Distancia LiDAR-pared para parar (LiDAR a 5cm de la orilla)</div>
   </div>
 
   <div class="param-group">
@@ -304,15 +281,15 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
       <input type="number" id="n_k_center" min="0.0" max="2.0" step="0.01" value="0.50"
              onchange="syncParam('k_center',this.value)">
     </div>
-    <div class="hint">Ganancia de centrado izq/der durante reversa recta (0=sin centrado)</div>
+    <div class="hint">Ganancia de centrado izq/der durante DRIVE_IN (0=sin centrado)</div>
   </div>
 
   <div class="param-group">
-    <label>Scan Dist Max (m) <span class="val" id="v_scan_dist_max">0.50</span></label>
+    <label>Scan Dist Max (m) <span class="val" id="v_scan_dist_max">0.80</span></label>
     <div class="slider-row">
-      <input type="range" id="scan_dist_max" min="0.20" max="1.00" step="0.05" value="0.50"
+      <input type="range" id="scan_dist_max" min="0.20" max="1.00" step="0.05" value="0.80"
              oninput="updateParam(this,'scan_dist_max')">
-      <input type="number" id="n_scan_dist_max" min="0.20" max="1.00" step="0.01" value="0.50"
+      <input type="number" id="n_scan_dist_max" min="0.20" max="1.00" step="0.01" value="0.80"
              onchange="syncParam('scan_dist_max',this.value)">
     </div>
     <div class="hint">Rango maximo derecha (filtra pared del fondo a ~80cm)</div>
@@ -420,7 +397,7 @@ function distColor(d) {
   return 'far';
 }
 
-const stateNames = {0: 'SCANNING', 1: 'PASSING', 2: 'REVERSE', 3: 'ADJUST', 4: 'BACK', 5: 'PARKED'};
+const stateNames = {0: 'SCANNING', 1: 'PASSING', 2: 'PULL_OUT', 3: 'DRIVE_IN', 4: 'PARKED'};
 
 function pollStatus() {
   fetch('/get_distances')
@@ -580,17 +557,17 @@ class MJPEGHandler(BaseHTTPRequestHandler):
 
 class ParkingServerNode(Node):
     PARAM_NAMES = ['min_gap', 'approach_speed', 'turn_steer', 'pass_distance',
-                   'reverse_time', 'adjust_time', 'pause_time', 'maneuver_cycles',
-                   'straight_back_dist', 'k_center', 'scan_dist_max', 'max_speed']
+                   'pause_time', 'k_center', 'pullout_max_time',
+                   'target_depth', 'scan_dist_max', 'max_speed']
 
     def __init__(self):
         super().__init__('parking_server')
         self.nav_enabled = False
         self._param_cache = {
             'min_gap': 0.15, 'approach_speed': 0.10, 'turn_steer': 1.20,
-            'pass_distance': 0.55, 'reverse_time': 1.5, 'adjust_time': 1.0,
-            'pause_time': 0.4, 'maneuver_cycles': 2, 'straight_back_dist': 0.40,
-            'k_center': 0.50, 'scan_dist_max': 0.40, 'max_speed': 0.15,
+            'pass_distance': 0.55, 'pause_time': 0.4, 'k_center': 0.50,
+            'pullout_max_time': 8.0, 'target_depth': 0.12,
+            'scan_dist_max': 0.40, 'max_speed': 0.15,
         }
 
         # Load saved config

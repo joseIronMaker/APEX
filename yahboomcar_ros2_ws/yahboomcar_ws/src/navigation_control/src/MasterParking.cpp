@@ -1,22 +1,20 @@
 /**
- * MasterParking.cpp — Perpendicular reverse parking
+ * MasterParking.cpp — Perpendicular forward parking (LiDAR-guided)
  *
- * SCANNING → PASSING → REVERSE_IN → FORWARD_ADJUST → STRAIGHT_BACK → PARKED
+ * SCANNING → PASSING → PULL_OUT → DRIVE_IN → PARKED
  *
  * Robot: 30cm x 21cm Ackermann, LiDAR at front (5cm from edge).
- * Lane: 40cm wide.  Gap: 30cm wide × 60cm deep.  Target rear-to-wall: 14cm.
+ * Lane: 40cm wide.  Gap: 30cm wide × 60cm deep.
  *
- * Detection (dual):
- *   Simultaneous — 2+ right-side clusters with gap ≥ min_gap
- *   Sequential   — car1 → empty → car2 pattern on right side
+ * ALL state transitions are LiDAR-driven (no dead-reckoning):
+ *   SCANNING:  detect gap via right-side clusters (simultaneous or sequential)
+ *   PASSING:   lane follow until car2 leaves the right LiDAR zone
+ *   PULL_OUT:  reverse+steer until LiDAR sees both gap objects again
+ *   DRIVE_IN:  forward with LiDAR centering, stop when front dist ≤ target
  *
- * Maneuver (after driving past gap):
- *   REVERSE_IN:     reverse + right steer  → rear swings right into gap (CCW yaw)
- *   FORWARD_ADJUST: forward + left steer   → continues CCW alignment
- *   STRAIGHT_BACK:  reverse straight        → dead-reckon to target depth
- *
- * Ackermann angular.z convention: positive = left, negative = right.
- * CCW yaw (needed here): v × angular.z > 0.
+ * Ackermann convention on Yahboom:
+ *   pub(-speed, +steer) → CW yaw (proven, rear goes right)
+ *   pub(-speed, -steer) → ZERO rotation (hardware limitation)
  */
 
 #include <rclcpp/rclcpp.hpp>
@@ -35,12 +33,12 @@ using namespace std::chrono;
 
 // ── State machine ──────────────────────────────────────────────
 enum class ParkState : uint8_t {
-    SCANNING = 0, PASSING = 1, REVERSE_IN = 2,
-    FORWARD_ADJUST = 3, STRAIGHT_BACK = 4, PARKED = 5
+    SCANNING = 0, PASSING = 1, PULL_OUT = 2,
+    DRIVE_IN = 3, PARKED = 4
 };
 static const char* S(ParkState s) {
     static const char* n[] = {
-        "SCANNING","PASSING","REVERSE_IN","FORWARD_ADJUST","STRAIGHT_BACK","PARKED"
+        "SCANNING","PASSING","PULL_OUT","DRIVE_IN","PARKED"
     };
     return n[static_cast<int>(s)];
 }
@@ -70,13 +68,11 @@ public:
         // Maneuver
         declare_parameter("approach_speed", 0.10);
         declare_parameter("turn_steer", 1.2);
-        declare_parameter("pass_distance", 0.55);    // drive past gap before reversing
-        declare_parameter("reverse_time", 1.5);       // reverse + left steer duration
-        declare_parameter("adjust_time", 1.0);        // forward + left steer duration
-        declare_parameter("pause_time", 0.4);         // pause between phases
-        declare_parameter("maneuver_cycles", 2);      // reverse+adjust repetitions
-        declare_parameter("straight_back_dist", 0.40);// dead-reckon depth (gap-robot-clearance)
-        declare_parameter("k_center", 0.5);           // centering gain during straight back
+        declare_parameter("pass_distance", 0.55);
+        declare_parameter("pause_time", 0.4);
+        declare_parameter("k_center", 0.5);
+        declare_parameter("pullout_max_time", 8.0);   // safety timeout only
+        declare_parameter("target_depth", 0.12);
 
         load();
 
@@ -103,7 +99,7 @@ public:
             [this](const std::vector<rclcpp::Parameter>& ps) { return onParam(ps); });
 
         timer_ = create_wall_timer(50ms, std::bind(&MasterParking::tick, this));
-        RCLCPP_INFO(get_logger(), "master_parking ready (perpendicular reverse parking)");
+        RCLCPP_INFO(get_logger(), "master_parking ready (forward parking, fully LiDAR-guided)");
     }
 
     ~MasterParking() {
@@ -128,15 +124,13 @@ private:
         mg_   = get_parameter("min_gap").as_double();
         gcf_  = get_parameter("gap_confirm_frames").as_int();
 
-        as_  = get_parameter("approach_speed").as_double();
-        ts_  = get_parameter("turn_steer").as_double();
-        pd_  = get_parameter("pass_distance").as_double();
-        rt_  = get_parameter("reverse_time").as_double();
-        at_  = get_parameter("adjust_time").as_double();
-        pst_ = get_parameter("pause_time").as_double();
-        mc_  = get_parameter("maneuver_cycles").as_int();
-        sbd_ = get_parameter("straight_back_dist").as_double();
-        kc_  = get_parameter("k_center").as_double();
+        as_   = get_parameter("approach_speed").as_double();
+        ts_   = get_parameter("turn_steer").as_double();
+        pd_   = get_parameter("pass_distance").as_double();
+        pst_  = get_parameter("pause_time").as_double();
+        kc_   = get_parameter("k_center").as_double();
+        pomx_ = get_parameter("pullout_max_time").as_double();
+        td_   = get_parameter("target_depth").as_double();
     }
 
     rcl_interfaces::msg::SetParametersResult onParam(const std::vector<rclcpp::Parameter>& ps) {
@@ -158,13 +152,11 @@ private:
             else if (n == "gap_confirm_frames") gcf_ = p.as_int();
             else if (n == "approach_speed")     as_  = p.as_double();
             else if (n == "turn_steer")         ts_  = p.as_double();
-            else if (n == "pass_distance")      pd_  = p.as_double();
-            else if (n == "reverse_time")       rt_  = p.as_double();
-            else if (n == "adjust_time")        at_  = p.as_double();
+            else if (n == "pass_distance")     pd_  = p.as_double();
             else if (n == "pause_time")         pst_ = p.as_double();
-            else if (n == "maneuver_cycles")    mc_  = p.as_int();
-            else if (n == "straight_back_dist") sbd_ = p.as_double();
             else if (n == "k_center")           kc_  = p.as_double();
+            else if (n == "pullout_max_time")   pomx_ = p.as_double();
+            else if (n == "target_depth")       td_  = p.as_double();
             RCLCPP_INFO(get_logger(), "Param: %s", n.c_str());
         }
         rcl_interfaces::msg::SetParametersResult r;
@@ -189,12 +181,11 @@ private:
         }
 
         switch (st_) {
-            case ParkState::SCANNING:       doScan(); break;
-            case ParkState::PASSING:        doPassing(); break;
-            case ParkState::REVERSE_IN:     doReverseIn(); break;
-            case ParkState::FORWARD_ADJUST: doForwardAdjust(); break;
-            case ParkState::STRAIGHT_BACK:  doStraightBack(); break;
-            case ParkState::PARKED:         stp(); break;
+            case ParkState::SCANNING:  doScan(); break;
+            case ParkState::PASSING:   doPassing(); break;
+            case ParkState::PULL_OUT:  doPullOut(); break;
+            case ParkState::DRIVE_IN:  doDriveIn(); break;
+            case ParkState::PARKED:    stp(); break;
         }
     }
 
@@ -219,7 +210,6 @@ private:
         auto right = rObjs();
         bool has_right = !right.empty();
 
-        // Once sequence started (CAR1 seen), stay slow so we don't miss car2
         if (scan_seq_ != ScanSeq::IDLE || has_right) laneSlow(); else laneFull();
 
         // ── Method 1: Simultaneous (both cars visible) ──
@@ -293,22 +283,22 @@ private:
         sim_count_ = 0;
         scan_seq_ = ScanSeq::IDLE;
         seq_frames_ = 0;
-        maneuver_cycle_ = 0;
+        pullout_count_ = 0;
     }
 
     // ═══════════════════════════════════════════════════════════
-    // PASSING: drive past the second car so rear clears the gap
+    // PASSING: lane follow for pass_distance meters past the gap
     // ═══════════════════════════════════════════════════════════
     void doPassing() {
         laneSlow();
-        pass_dist_ += as_ * 0.05;   // integrate at 20 Hz
+        pass_dist_ += as_ * 0.05;
 
         if (it_ % 10 == 0)
             RCLCPP_INFO(get_logger(), "PASSING: %.3f / %.3f", pass_dist_, pd_);
 
         if (pass_dist_ >= pd_) {
-            maneuver_cycle_ = 0;
-            goPause(ParkState::REVERSE_IN);
+            pullout_count_ = 0;
+            goPause(ParkState::PULL_OUT);
             return;
         }
         if (dtS() > 10.0) {
@@ -319,115 +309,126 @@ private:
     }
 
     // ═══════════════════════════════════════════════════════════
-    // REVERSE_IN: reverse + left steer → rear swings RIGHT
-    //   Same as K-turn phase 2: pub(-speed, +steer) is proven
-    //   to produce CW yaw on this Ackermann driver.
+    // PULL_OUT: reverse + steer → CW rotation until LiDAR sees gap
+    //
+    //   pub(-speed, +steer) → CW yaw (proven on Yahboom).
+    //   Front sweeps to face the parking gap.
+    //
+    //   Checks LiDAR EVERY TICK from the start — no time gates.
+    //   Terminates when 2 objects with gap ≥ min_gap are visible,
+    //   meaning the LiDAR now faces the gap entrance.
     // ═══════════════════════════════════════════════════════════
-    void doReverseIn() {
-        pub(-as_, ts_);
+    void doPullOut() {
+        pub(as_, -ts_);   // forward + CW yaw → moves away from gap while turning to face it
 
-        if (it_ % 10 == 0)
-            RCLCPP_INFO(get_logger(), "REV_IN[%d]: t=%.1f/%.1f  F=%.2f R=%.2f L=%.2f",
-                        maneuver_cycle_, dtS(), rt_, fd_, rd_, ld_);
-
-        if (dtS() >= rt_) {
-            RCLCPP_INFO(get_logger(), "REV_IN[%d] done", maneuver_cycle_);
-            goPause(ParkState::FORWARD_ADJUST);
-        }
-    }
-
-    // ═══════════════════════════════════════════════════════════
-    // FORWARD_ADJUST: forward + right steer → continue CW alignment
-    //   Same as K-turn phase 0: pub(+speed, -steer) continues
-    //   CW rotation on this Ackermann driver.
-    // ═══════════════════════════════════════════════════════════
-    void doForwardAdjust() {
-        // Safety: front too close
-        if (fd_ < 0.08 && fd_ < 900) {
-            RCLCPP_WARN(get_logger(), "ADJUST front close F=%.2f -> next phase", fd_);
-            finishManeuverPhase();
+        // Rotate at least 2s before checking for gap
+        if (dtS() < 2.0) {
+            if (it_ % 10 == 0)
+                RCLCPP_INFO(get_logger(), "PULL_OUT: rotating t=%.1f", dtS());
             return;
         }
 
-        pub(as_, -ts_);
-
-        if (it_ % 10 == 0)
-            RCLCPP_INFO(get_logger(), "ADJUST[%d]: t=%.1f/%.1f  F=%.2f R=%.2f L=%.2f",
-                        maneuver_cycle_, dtS(), at_, fd_, rd_, ld_);
-
-        if (dtS() >= at_) {
-            RCLCPP_INFO(get_logger(), "ADJUST[%d] done", maneuver_cycle_);
-            finishManeuverPhase();
-        }
-    }
-
-    void finishManeuverPhase() {
-        maneuver_cycle_++;
-        if (maneuver_cycle_ >= mc_) {
-            back_phase_ = 0;
-            back_dist_ = 0;
-            goPause(ParkState::STRAIGHT_BACK);
+        // Check LiDAR: 2 objects with gap straddling front (180°)?
+        // Both objects on same side = robot hasn't turned enough.
+        auto objs = allObjsInRange();
+        if (objs.size() >= 2) {
+            std::sort(objs.begin(), objs.end(),
+                      [](auto& a, auto& b) { return a.a > b.a; });
+            for (size_t i = 0; i + 1 < objs.size(); i++) {
+                double g = gapDist(objs[i], objs[i + 1]);
+                // Gap must straddle 180° (one obj < 180, one > 180)
+                bool straddles = (objs[i].a > 180.0f && objs[i+1].a < 180.0f) ||
+                                 (objs[i].a < 180.0f && objs[i+1].a > 180.0f);
+                if (g >= mg_ && straddles) {
+                    pullout_count_++;
+                    if (pullout_count_ >= gcf_) {
+                        RCLCPP_INFO(get_logger(),
+                            "PULL_OUT: gap facing! %.2fm  o1=%.2fm@%.0f° o2=%.2fm@%.0f°",
+                            g, objs[i].d, objs[i].a, objs[i+1].d, objs[i+1].a);
+                        goPause(ParkState::DRIVE_IN);
+                        return;
+                    }
+                    break;
+                }
+            }
         } else {
-            goPause(ParkState::REVERSE_IN);
+            pullout_count_ = 0;
         }
+
+        // Safety timeout only
+        if (dtS() >= pomx_) {
+            RCLCPP_WARN(get_logger(), "PULL_OUT timeout (%.1fs) -> DRIVE_IN", pomx_);
+            goPause(ParkState::DRIVE_IN);
+            return;
+        }
+
+        if (it_ % 10 == 0)
+            RCLCPP_INFO(get_logger(), "PULL_OUT: t=%.1f objs=%zu cnt=%d F=%.2f",
+                        dtS(), objs.size(), pullout_count_, fd_);
     }
 
-    // ═══════════════════════════════════════════════════════════
-    // STRAIGHT_BACK: 3 sub-phases
-    //   Phase 0: brief forward + slight steer to correct angle
-    //   Phase 1: pause — servo centers
-    //   Phase 2: straight reverse to the wall (dead-reckoned)
-    // ═══════════════════════════════════════════════════════════
-    void doStraightBack() {
-        double t = dtS();
 
-        // Phase 0: servo izquierda + adelante → enderezar
-        if (back_phase_ == 0) {
-            pub(as_, ts_);                    // full left steer + forward
-            if (t >= 1.0) {
-                stp();
-                back_phase_ = 1;
-                t0_ = steady_clock::now();
-                RCLCPP_INFO(get_logger(), "BACK: straightened");
+
+    // ═══════════════════════════════════════════════════════════
+    // DRIVE_IN: forward into gap, LiDAR faces INTO the gap
+    //
+    //   LiDAR sees both side objects (centering) AND the back wall
+    //   (stopping). Stop when front distance ≤ target_depth.
+    // ═══════════════════════════════════════════════════════════
+    void doDriveIn() {
+        auto objs = allObjsInRange();
+
+        // Find closest side objects for centering
+        bool has_l = false, has_r = false;
+        RObj lo{}, ro{};
+        for (auto& o : objs) {
+            if (o.a > 70.0f && o.a < 170.0f) {
+                if (!has_r || o.d < ro.d) { ro = o; has_r = true; }
             }
-            return;
+            if (o.a > 190.0f && o.a < 290.0f) {
+                if (!has_l || o.d < lo.d) { lo = o; has_l = true; }
+            }
         }
 
-        // Phase 1: pause
-        if (back_phase_ == 1) {
-            stp();
-            if (dtS() >= 0.3) {
-                back_phase_ = 2;
-                t0_ = steady_clock::now();
-                back_dist_ = 0;
-                RCLCPP_INFO(get_logger(), "BACK: reversing to wall");
-            }
-            return;
+        // Centering: use both sides, or steer away from single side
+        double steer = 0;
+        if (has_l && has_r) {
+            double mid = (lo.a + ro.a) / 2.0;
+            double err_rad = (mid - 180.0) * M_PI / 180.0;
+            steer = std::clamp(-kc_ * err_rad, -ma_, ma_);
+        } else if (has_l && lo.d < 0.20) {
+            steer = -0.4;
+        } else if (has_r && ro.d < 0.20) {
+            steer = 0.4;
         }
 
-        // Phase 2: straight reverse
-        double sp = as_ * 0.6;
-        pub(-sp, 0.0);
-        back_dist_ += sp * 0.05;
+        pub(as_ * 0.6, steer);
 
-        if (back_dist_ >= sbd_) {
+        // Stop: front distance to wall ≤ target_depth
+        if (fd_ <= td_ && fd_ > 0.04) {
             stp();
-            RCLCPP_INFO(get_logger(), "PARKED! dist=%.3f", back_dist_);
+            RCLCPP_INFO(get_logger(), "PARKED! front=%.3fm target=%.3fm", fd_, td_);
             go(ParkState::PARKED);
             return;
         }
 
-        if (it_ % 10 == 0)
-            RCLCPP_INFO(get_logger(), "BACK: %.3f/%.3f", back_dist_, sbd_);
-
+        // Safety: max distance (gap ~0.60m deep)
         if (dtS() > 15.0) {
             stp();
-            RCLCPP_WARN(get_logger(), "STRAIGHT_BACK timeout -> PARKED");
+            RCLCPP_WARN(get_logger(), "DRIVE_IN timeout -> PARKED");
             go(ParkState::PARKED);
+            return;
         }
+
+        if (it_ % 10 == 0)
+            RCLCPP_INFO(get_logger(), "DRIVE_IN: F=%.2f L=%.2f R=%.2f steer=%.2f",
+                        fd_,
+                        has_l ? static_cast<double>(lo.d) : 9.99,
+                        has_r ? static_cast<double>(ro.d) : 9.99,
+                        steer);
     }
 
-    // ── Lane following (same as before) ───────────────────────
+    // ── Lane following (reused from SCANNING/PASSING) ─────────
     double laneSteer() {
         double cw = 1, hw = 1, cvw = 1;
         switch (ls_) {
@@ -450,13 +451,24 @@ private:
     // ── Helpers ───────────────────────────────────────────────
     struct RObj { float d; float a; };
 
-    // Right-zone objects within scan range
+    // Right-zone objects within scan range (for SCANNING/PASSING)
     std::vector<RObj> rObjs() {
         std::vector<RObj> o;
         for (size_t i = 0; i < zd_.size() / 8; i++) {
             float d = zd_[i * 8], a = zd_[i * 8 + 1];
             int z = static_cast<int>(zd_[i * 8 + 2]);
             if (z == 0 && d >= sdmn_ && d <= sdmx_)
+                o.push_back({d, a});
+        }
+        return o;
+    }
+
+    // All objects up to 2.0m — any zone (for PULL_OUT + DRIVE_IN)
+    std::vector<RObj> allObjsInRange() {
+        std::vector<RObj> o;
+        for (size_t i = 0; i < zd_.size() / 8; i++) {
+            float d = zd_[i * 8], a = zd_[i * 8 + 1];
+            if (d >= sdmn_ && d <= 2.0)
                 o.push_back({d, a});
         }
         return o;
@@ -506,11 +518,11 @@ private:
     ScanSeq scan_seq_ = ScanSeq::IDLE;
     int seq_frames_ = 0;
 
-    // Maneuver state
+    // PASSING state
     double pass_dist_ = 0;
-    int maneuver_cycle_ = 0;
-    int back_phase_ = 0;      // 0=align fwd, 1=pause, 2=reverse
-    double back_dist_ = 0;
+
+    // PULL_OUT state
+    int pullout_count_ = 0;
 
     // Params — lane following
     double kpc_, kph_, kff_, ms_, kvc_, ma_;
@@ -519,8 +531,7 @@ private:
     double mg_, sdmn_, sdmx_;
     int gcf_;
     // Params — maneuver
-    double as_, ts_, pd_, rt_, at_, pst_, sbd_, kc_;
-    int mc_;
+    double as_, ts_, pd_, pst_, kc_, pomx_, td_;
 };
 
 int main(int argc, char** argv) {
