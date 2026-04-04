@@ -388,12 +388,20 @@ private:
     void doDriveIn() {
         // 0.3s center servo
         if (dtS() < 0.3) { stp(); return; }
-        // 3s reverse straight
+        // Reverse straight until both sides detect carritos
         pub(-as_ * 0.6, 0.0);
 
-        if (dtS() >= 5.3) {
+        if (ld_ < 0.30 && rd_ < 0.30) {
             stp();
-            RCLCPP_INFO(get_logger(), "PARKED! reversed 3s into gap");
+            RCLCPP_INFO(get_logger(), "PARKED! L=%.2f R=%.2f (between carritos)", ld_, rd_);
+            go(ParkState::PARKED);
+            return;
+        }
+
+        // Safety timeout
+        if (dtS() >= 10.0) {
+            stp();
+            RCLCPP_WARN(get_logger(), "DRIVE_IN timeout -> PARKED");
             go(ParkState::PARKED);
             return;
         }
