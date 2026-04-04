@@ -357,23 +357,23 @@ private:
     void doPullOut() {
         // First 0.3s: center servo
         if (dtS() < 0.3) { stp(); return; }
-        // Arc: reverse + CW (wider arc with 0.7 to clear car1)
-        pub(-as_, 0.7);
+        // Arc: reverse + CW (0.75 clears car1, tighter than 0.7)
+        pub(-as_, 0.75);
 
-        // After 1.5s total, check if sides detect objects = entering the gap
-        if (dtS() >= 1.5 && (rd_ < 0.60 || ld_ < 0.60)) {
+        // After 1.5s, check if BOTH sides detect objects = between the two cars
+        if (dtS() >= 1.5 && rd_ < 0.80 && ld_ < 0.80) {
             stp();
             RCLCPP_INFO(get_logger(),
-                "PULL_OUT: side detected! L=%.2f R=%.2f -> PARKED", ld_, rd_);
-            go(ParkState::PARKED);
+                "PULL_OUT: side detected! L=%.2f R=%.2f -> DRIVE_IN", ld_, rd_);
+            go(ParkState::DRIVE_IN);
             return;
         }
 
         // Safety timeout
         if (dtS() >= pomx_) {
-            RCLCPP_WARN(get_logger(), "PULL_OUT timeout (%.1fs) -> PARKED", pomx_);
+            RCLCPP_WARN(get_logger(), "PULL_OUT timeout (%.1fs) -> DRIVE_IN", pomx_);
             stp();
-            go(ParkState::PARKED);
+            go(ParkState::DRIVE_IN);
             return;
         }
 
@@ -383,70 +383,24 @@ private:
     }
 
     // ═══════════════════════════════════════════════════════════
-    // DRIVE_IN: forward into gap with LiDAR centering + wall stop
-    //
-    //   Side objects: RIGHT (70°-170°), LEFT (190°-290°).
-    //   Centering: angle midpoint of L/R objects should be 180°.
-    //   Stop: front distance ≤ target_depth (LiDAR sees back wall).
+    // DRIVE_IN: center servo + reverse straight 3s into the gap
     // ═══════════════════════════════════════════════════════════
     void doDriveIn() {
-        auto objs = allObjsInRange();
+        // 0.3s center servo
+        if (dtS() < 0.3) { stp(); return; }
+        // 3s reverse straight
+        pub(-as_ * 0.6, 0.0);
 
-        // Find closest side objects for centering
-        bool has_l = false, has_r = false;
-        RObj lo{}, ro{};
-        for (auto& o : objs) {
-            if (o.a > 70.0f && o.a < 170.0f) {
-                if (!has_r || o.d < ro.d) { ro = o; has_r = true; }
-            }
-            if (o.a > 190.0f && o.a < 290.0f) {
-                if (!has_l || o.d < lo.d) { lo = o; has_l = true; }
-            }
-        }
-
-        // Centering: steer so the angle midpoint stays at 180°
-        double steer = 0;
-        if (has_l && has_r) {
-            double mid = (lo.a + ro.a) / 2.0;
-            double err_rad = (mid - 180.0) * M_PI / 180.0;
-            steer = std::clamp(-kc_ * err_rad, -ma_, ma_);
-        }
-
-        double spd = as_ * 0.6;
-        pub(spd, steer);
-        drive_dist_ += spd * 0.05;
-
-        // Stop: front distance to back wall ≤ target (LiDAR-driven)
-        if (fd_ <= td_ && fd_ > 0.04) {
+        if (dtS() >= 5.3) {
             stp();
-            RCLCPP_INFO(get_logger(), "PARKED! front=%.3fm target=%.3fm driven=%.3fm",
-                        fd_, td_, drive_dist_);
-            go(ParkState::PARKED);
-            return;
-        }
-
-        // Safety: max distance (gap is ~0.60m deep)
-        if (drive_dist_ >= 0.80) {
-            stp();
-            RCLCPP_WARN(get_logger(), "DRIVE_IN max dist -> PARKED");
-            go(ParkState::PARKED);
-            return;
-        }
-
-        // Safety: timeout
-        if (dtS() > 15.0) {
-            stp();
-            RCLCPP_WARN(get_logger(), "DRIVE_IN timeout -> PARKED");
+            RCLCPP_INFO(get_logger(), "PARKED! reversed 3s into gap");
             go(ParkState::PARKED);
             return;
         }
 
         if (it_ % 10 == 0)
-            RCLCPP_INFO(get_logger(), "DRIVE_IN: F=%.2f L=%.2f R=%.2f steer=%.2f dist=%.3f",
-                        fd_,
-                        has_l ? static_cast<double>(lo.d) : 9.99,
-                        has_r ? static_cast<double>(ro.d) : 9.99,
-                        steer, drive_dist_);
+            RCLCPP_INFO(get_logger(), "DRIVE_IN: reversing t=%.1f L=%.2f R=%.2f",
+                        dtS(), ld_, rd_);
     }
 
     // ── Lane following (reused from SCANNING/PASSING) ─────────
