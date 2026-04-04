@@ -230,6 +230,17 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   </div>
 
   <div class="param-group">
+    <label>Pass Distance (m) <span class="val" id="v_pass_distance">0.55</span></label>
+    <div class="slider-row">
+      <input type="range" id="pass_distance" min="0.20" max="1.20" step="0.05" value="0.55"
+             oninput="updateParam(this,'pass_distance')">
+      <input type="number" id="n_pass_distance" min="0.20" max="1.20" step="0.01" value="0.55"
+             onchange="syncParam('pass_distance',this.value)">
+    </div>
+    <div class="hint">Distancia a recorrer despues de detectar gap antes de girar</div>
+  </div>
+
+  <div class="param-group">
     <label>Pull-out Max Time (s) <span class="val" id="v_pullout_max_time">8.00</span></label>
     <div class="slider-row">
       <input type="range" id="pullout_max_time" min="3.0" max="15.0" step="0.5" value="8.00"
@@ -252,11 +263,11 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   </div>
 
   <div class="param-group">
-    <label>Target Depth (m) <span class="val" id="v_target_depth">0.12</span></label>
+    <label>Target Depth (m) <span class="val" id="v_target_depth">0.25</span></label>
     <div class="slider-row">
-      <input type="range" id="target_depth" min="0.06" max="0.25" step="0.01" value="0.12"
+      <input type="range" id="target_depth" min="0.06" max="0.50" step="0.01" value="0.25"
              oninput="updateParam(this,'target_depth')">
-      <input type="number" id="n_target_depth" min="0.06" max="0.25" step="0.01" value="0.12"
+      <input type="number" id="n_target_depth" min="0.06" max="0.50" step="0.01" value="0.25"
              onchange="syncParam('target_depth',this.value)">
     </div>
     <div class="hint">Distancia LiDAR-pared para parar (LiDAR a 5cm de la orilla)</div>
@@ -274,11 +285,11 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   </div>
 
   <div class="param-group">
-    <label>Scan Dist Max (m) <span class="val" id="v_scan_dist_max">0.50</span></label>
+    <label>Scan Dist Max (m) <span class="val" id="v_scan_dist_max">0.80</span></label>
     <div class="slider-row">
-      <input type="range" id="scan_dist_max" min="0.20" max="1.00" step="0.05" value="0.50"
+      <input type="range" id="scan_dist_max" min="0.20" max="1.00" step="0.05" value="0.80"
              oninput="updateParam(this,'scan_dist_max')">
-      <input type="number" id="n_scan_dist_max" min="0.20" max="1.00" step="0.01" value="0.50"
+      <input type="number" id="n_scan_dist_max" min="0.20" max="1.00" step="0.01" value="0.80"
              onchange="syncParam('scan_dist_max',this.value)">
     </div>
     <div class="hint">Rango maximo derecha (filtra pared del fondo a ~80cm)</div>
@@ -545,7 +556,7 @@ class MJPEGHandler(BaseHTTPRequestHandler):
 
 
 class ParkingServerNode(Node):
-    PARAM_NAMES = ['min_gap', 'approach_speed', 'turn_steer',
+    PARAM_NAMES = ['min_gap', 'approach_speed', 'turn_steer', 'pass_distance',
                    'pause_time', 'k_center', 'pullout_max_time',
                    'target_depth', 'scan_dist_max', 'max_speed']
 
@@ -554,8 +565,8 @@ class ParkingServerNode(Node):
         self.nav_enabled = False
         self._param_cache = {
             'min_gap': 0.15, 'approach_speed': 0.10, 'turn_steer': 1.20,
-            'pause_time': 0.4, 'k_center': 0.50,
-            'pullout_max_time': 8.0, 'target_depth': 0.12,
+            'pass_distance': 0.55, 'pause_time': 0.4, 'k_center': 0.50,
+            'pullout_max_time': 8.0, 'target_depth': 0.25,
             'scan_dist_max': 0.40, 'max_speed': 0.15,
         }
 
