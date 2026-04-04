@@ -1,111 +1,32 @@
-#!/usr/bin/env python3
-"""
-navigation_parking_launch.py
+commit b6263bcbde2dd5965c6f7e06e9e5d59b9fe9ad02
+Author: Jose Balbuena <josebalbuena181096@gmail.com>
+Date:   Wed Apr 1 23:56:28 2026 -0600
 
-Launches the full lane-following + perpendicular forward parking pipeline:
-  1. Lane detection (C++) — camera processing, publishes control signals
-  2. Object detection (C++) — LiDAR clustering, publishes /obstacle_summary + /obstacle_zones
-  3. Master parking (C++) — lane following + LiDAR-guided forward parking state machine
-     SCANNING → PASSING → PULL_OUT → DRIVE_IN → PARKED
-  4. Parking server (Python) — web UI on port 8085
-  5. Camera watchdog
+    Tune parking: calibrated defaults from live testing
+    
+    - pass_distance=0.55, reverse_time=1.5, turn_steer=1.2
+    - scan_dist_max=0.40 (avoid premature detection from far)
+    - max_speed=0.15, straight_back_dist=0.40
+    - Add final straightening phase: full left steer + forward 1s before reverse
+    - Sync code/launch/parking_server defaults to match tested values
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
 
-Web: port 8085 — both MJPEG streams + parking tuning.
-
-Prerequisites:
-  - Camera must be running (ros2 launch yahboomcar_depth camera_app.launch.py)
-  - LiDAR must be running (ros2 launch sllidar_ros2 sllidar_c1_launch.py)
-  - Chassis driver must be running (ros2 run yahboomcar_bringup Ackman_driver_A1)
-"""
-
-from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, ExecuteProcess
-from launch.conditions import IfCondition
-from launch.substitutions import LaunchConfiguration
-from launch_ros.actions import Node
-from ament_index_python.packages import get_package_share_directory
-import os
-
-
-def generate_launch_description():
-    enable_web_view = LaunchConfiguration('web', default='true')
-    headless = LaunchConfiguration('headless', default='true')
-
-    ctrl_pkg_dir = get_package_share_directory('navigation_control')
-
-    parking_script = os.path.join(ctrl_pkg_dir, 'scripts', 'parking_server.py')
-    camera_watchdog_script = os.path.join(ctrl_pkg_dir, 'scripts', 'camera_watchdog.py')
-
-    return LaunchDescription([
-        DeclareLaunchArgument('web', default_value='true',
-            description='Enable web server (port 8085)'),
-        DeclareLaunchArgument('headless', default_value='true',
-            description='Run without GUI windows'),
-
-        # --- Perception: Lane detection (U-Net DL) ---
-        Node(
-            package='lane_detection',
-            executable='image_subscriber_dl',
-            name='line_detection',
-            parameters=[{
-                'enable_web_view': enable_web_view,
-                'headless': headless,
-            }],
-            output='screen'),
-
-        # --- Perception: Object detection PARKING (short-range + temporal filter) ---
-        Node(
-            package='object_detection',
-            executable='object_detection_parking',
-            name='object_detection_parking',
-            parameters=[{
-                'range_max': 2.0,
-                'range_min': 0.08,
-                'cluster_tolerance': 0.08,
-                'min_cluster_size': 3,
-                'persist_window': 5,
-                'persist_min': 2,
-                'persist_radius': 0.06,
-                'enable_web_view': enable_web_view,
-                'headless': headless,
-            }],
-            output='screen'),
-
-        # --- Control: Master parking (LiDAR-guided forward) ---
-        Node(
-            package='navigation_control',
-            executable='master_parking',
-            name='master_parking',
-            parameters=[{
-                'kp_cte': 1.5,
-                'kp_heading': 0.35,
-                'kff': 0.0,
-                'max_speed': 0.15,
-                'kv_curve': 0.85,
-                'max_angular': 1.0,
-                'enabled': False,
-                'scan_dist_min': 0.10,
-                'scan_dist_max': 0.40,
-                'min_gap': 0.15,
-                'gap_confirm_frames': 3,
-                'approach_speed': 0.10,
-                'turn_steer': 1.2,
-                'pass_distance': 0.55,
-                'pause_time': 0.4,
-                'k_center': 0.5,
-                'pullout_max_time': 8.0,
-                'target_depth': 0.12,
-            }],
-            output='screen'),
-
-        # --- Web UI: parking tuning (port 8085) ---
-        ExecuteProcess(
-            cmd=['python3', parking_script],
-            condition=IfCondition(enable_web_view),
-            output='screen'),
-
-        # --- Watchdog: process-only restart (no USB reset) ---
-        ExecuteProcess(
-            cmd=['python3', camera_watchdog_script],
-            output='screen'),
-    ])
+diff --git a/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/launch/navigation_parking_launch.py b/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/launch/navigation_parking_launch.py
+index be1ca96..50fa1e9 100644
+--- a/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/launch/navigation_parking_launch.py
++++ b/yahboomcar_ros2_ws/yahboomcar_ws/src/navigation_control/launch/navigation_parking_launch.py
+@@ -91,11 +91,11 @@ def generate_launch_description():
+                 'approach_speed': 0.10,
+                 'turn_steer': 1.2,
+                 'pass_distance': 0.55,
+-                'reverse_time': 1.8,
++                'reverse_time': 1.5,
+                 'adjust_time': 1.0,
+                 'pause_time': 0.4,
+                 'maneuver_cycles': 2,
+-                'straight_back_dist': 0.16,
++                'straight_back_dist': 0.40,
+                 'k_center': 0.5,
+             }],
+             output='screen'),
