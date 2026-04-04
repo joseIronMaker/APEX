@@ -78,6 +78,7 @@ def generate_launch_description():
                 'min_speed': 0.08,
                 'kv_curve': 0.85,
                 'max_angular': 1.0,
+                'steer_bias': -0.04,
                 'enabled': False,
                 'slow_dist': 1.0,
                 'stop_dist': 0.6,

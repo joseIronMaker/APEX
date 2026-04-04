@@ -82,6 +82,7 @@ private:
     double min_speed_;
     double kv_curve_;
     double max_angular_;
+    double steer_bias_;
 
     // === Obstacle avoidance state ===
     DriveState drive_state_ = DriveState::LANE_DRIVING;
@@ -93,6 +94,14 @@ private:
     int left_clear_count_ = 0;
     std::chrono::steady_clock::time_point state_entry_time_;
     double obstacle_passed_time_ = -1.0;  // time (in state) when obstacle was detected as passed
+
+    // Lane change progress (handles blocking by oncoming traffic)
+    double lc_progress_ = 0.0;       // accumulated open-loop seconds
+    bool lc_blocked_ = false;         // paused: obstacle in front during lane change
+    bool lc_complete_ = false;        // open-loop phase fully done
+    std::chrono::steady_clock::time_point lc_seg_start_;   // current unblocked segment start
+    std::chrono::steady_clock::time_point post_lc_start_;  // when open-loop completed
+    int front_clear_count_ = 0;
 
     // === Obstacle avoidance params ===
     double slow_dist_;
@@ -114,6 +123,7 @@ public:
         this->declare_parameter("min_speed", 0.08);
         this->declare_parameter("kv_curve", 0.85);
         this->declare_parameter("max_angular", 1.0);
+        this->declare_parameter("steer_bias", -0.04);
         this->declare_parameter("enabled", false);
 
         // Obstacle avoidance params
@@ -197,6 +207,7 @@ private:
         min_speed_ = this->get_parameter("min_speed").as_double();
         kv_curve_ = this->get_parameter("kv_curve").as_double();
         max_angular_ = this->get_parameter("max_angular").as_double();
+        steer_bias_ = this->get_parameter("steer_bias").as_double();
         enabled_ = this->get_parameter("enabled").as_bool();
 
         slow_dist_ = this->get_parameter("slow_dist").as_double();
@@ -222,6 +233,7 @@ private:
             else if (name == "min_speed") min_speed_ = p.as_double();
             else if (name == "kv_curve") kv_curve_ = p.as_double();
             else if (name == "max_angular") max_angular_ = p.as_double();
+            else if (name == "steer_bias") steer_bias_ = p.as_double();
             else if (name == "enabled") {
                 enabled_ = p.as_bool();
                 if (!enabled_) {
@@ -267,6 +279,11 @@ private:
         if (new_state == DriveState::PASSING) {
             tracked_angle_ = nearest_front_angle_;
             obstacle_passed_time_ = -1.0;
+            lc_progress_ = 0.0;
+            lc_blocked_ = false;
+            lc_complete_ = false;
+            lc_seg_start_ = std::chrono::steady_clock::now();
+            front_clear_count_ = 0;
             RCLCPP_INFO(this->get_logger(), "Tracking obstacle at %.1f deg", tracked_angle_);
         }
         if (new_state == DriveState::LANE_DRIVING) {
@@ -284,10 +301,10 @@ private:
         // During PASSING open-loop phase: 15cm (robot is moving diagonally)
         // Other states: 25cm
         double t = seconds_in_state();
-        bool in_lane_change = (drive_state_ == DriveState::PASSING && t < lane_change_time_)
+        bool in_lane_change = (drive_state_ == DriveState::PASSING && !lc_complete_)
                            || (drive_state_ == DriveState::RETURNING && t < return_lane_change_time_);
         float e_thresh = in_lane_change ? 0.15f : 0.25f;
-        if (front_dist_ <= e_thresh && drive_state_ != DriveState::STOPPED) {
+        if (front_dist_ <= e_thresh && drive_state_ != DriveState::STOPPED && !lc_blocked_) {
             RCLCPP_WARN(this->get_logger(), "EMERGENCY STOP: front=%.2fm (thresh=%.2f)",
                         front_dist_, e_thresh);
             publish_stop();
@@ -340,38 +357,61 @@ private:
             break;
 
         case DriveState::PASSING:
-            // During open-loop lane change phase: no checks (just let robot steer left)
-            if (t > lane_change_time_) {
-                // Now in left lane, driving with lane following
-                // Check if min_pass_time has elapsed before allowing return
-                if (t > min_pass_time_) {
-                    // NEW obstacle in front? stop
-                    if (front_dist_ < stop_dist_) {
-                        RCLCPP_WARN(this->get_logger(), "Obstacle in front during PASSING, stopping");
-                        publish_stop();
-                        change_state(DriveState::STOPPED);
-                        break;
+            // ── Still in open-loop: handled in control_loop ──
+            if (!lc_complete_) break;
+            // ── Post lane-change: blocked by car in left lane ──
+            if (lc_blocked_) {
+                if (front_dist_ > clear_dist_) {
+                    front_clear_count_++;
+                    if (front_clear_count_ >= 3) {
+                        lc_blocked_ = false;
+                        front_clear_count_ = 0;
+                        post_lc_start_ = std::chrono::steady_clock::now();
+                        obstacle_passed_time_ = -1.0;
+                        RCLCPP_INFO(this->get_logger(),
+                            "PASSING: left lane clear, resuming overtake");
                     }
-                    // Detect obstacle passed: by angle (70-75°, last 5° of RIGHT zone) OR right side clear
+                } else {
+                    front_clear_count_ = 0;
+                }
+                if (t > 25.0) {
+                    RCLCPP_WARN(this->get_logger(), "PASSING blocked timeout, returning");
+                    change_state(DriveState::RETURNING);
+                }
+                break;
+            }
+            // ── In left lane, lane following ──
+            {
+                double pt = std::chrono::duration<double>(
+                    std::chrono::steady_clock::now() - post_lc_start_).count();
+                // Car in left lane? Pause without breaking sequence
+                if (front_dist_ < stop_dist_) {
+                    lc_blocked_ = true;
+                    front_clear_count_ = 0;
+                    RCLCPP_WARN(this->get_logger(),
+                        "PASSING: car in left lane F=%.2f, pausing", front_dist_);
+                    break;
+                }
+                double min_drive = min_pass_time_ - lane_change_time_;
+                if (pt > min_drive) {
                     bool angle_passed = (tracked_angle_ >= 70.0f && tracked_angle_ <= 75.0f);
                     bool right_clear = (right_dist_ > clear_dist_);
                     if ((angle_passed || right_clear) && obstacle_passed_time_ < 0.0) {
-                        obstacle_passed_time_ = t;
+                        obstacle_passed_time_ = pt;
                         RCLCPP_INFO(this->get_logger(),
-                            "Obstacle detected as passed (trk=%.0f, R=%.2f), driving %.1fs more",
+                            "Obstacle passed (trk=%.0f, R=%.2f), driving %.1fs more",
                             tracked_angle_, right_dist_, post_pass_delay_);
                     }
-                    // After delay: actually return
-                    if (obstacle_passed_time_ > 0.0 && (t - obstacle_passed_time_) >= post_pass_delay_) {
+                    if (obstacle_passed_time_ > 0.0 && (pt - obstacle_passed_time_) >= post_pass_delay_) {
                         RCLCPP_INFO(this->get_logger(),
                             "Post-pass delay done (%.1fs), returning", post_pass_delay_);
                         change_state(DriveState::RETURNING);
                     }
                 }
-            }
-            if (t > 15.0) {
-                RCLCPP_WARN(this->get_logger(), "PASSING timeout, forcing RETURNING");
-                change_state(DriveState::RETURNING);
+                if (pt > 15.0) {
+                    RCLCPP_WARN(this->get_logger(), "PASSING timeout, forcing RETURNING");
+                    change_state(DriveState::RETURNING);
+                }
             }
             break;
 
@@ -441,13 +481,28 @@ private:
         double t = seconds_in_state();
 
         // === OPEN-LOOP LANE CHANGE: steer without lane detection ===
-        if (drive_state_ == DriveState::PASSING && t < lane_change_time_) {
-            // Steer LEFT: positive angular.z, slow speed
+        if (drive_state_ == DriveState::PASSING && !lc_complete_) {
+            // Steer LEFT: no obstacle checks during open-loop
+            // (original obstacle is still in FRONT zone; e-stop at 15cm is safety net)
             geometry_msgs::msg::Twist twist;
             twist.linear.x = max_speed_ * 0.5;
             twist.angular.z = lane_change_steer_;
             cmd_vel_pub_->publish(twist);
+            auto now = std::chrono::steady_clock::now();
+            double seg = std::chrono::duration<double>(now - lc_seg_start_).count();
+            if (seg >= lane_change_time_) {
+                lc_complete_ = true;
+                post_lc_start_ = std::chrono::steady_clock::now();
+                RCLCPP_INFO(this->get_logger(), "PASSING: lane change complete");
+            }
             log_control(t, twist.angular.z, twist.linear.x);
+            return;
+        }
+        // Post-lane-change: blocked by car in left lane → pause in place
+        if (drive_state_ == DriveState::PASSING && lc_blocked_) {
+            geometry_msgs::msg::Twist stop;
+            cmd_vel_pub_->publish(stop);
+            log_control(t, 0.0, 0.0);
             return;
         }
         if (drive_state_ == DriveState::RETURNING && t < return_lane_change_time_) {
@@ -487,11 +542,12 @@ private:
 
         double steer = kp_cte_ * cte_ * cte_w
                      + kp_heading_ * heading_ * head_w
-                     + kff_ * curvature_ * curv_w;
+                     + kff_ * curvature_ * curv_w
+                     + steer_bias_;
 
-        // Confidence scaling
+        // Confidence scaling (bias excluded — always active)
         float conf_scale = std::max(0.3f, confidence_);
-        steer *= conf_scale;
+        steer = (steer - steer_bias_) * conf_scale + steer_bias_;
 
         steer = std::clamp(steer, -max_angular_, max_angular_);
 

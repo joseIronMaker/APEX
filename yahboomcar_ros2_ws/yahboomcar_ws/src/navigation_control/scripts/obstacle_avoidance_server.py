@@ -285,6 +285,17 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
     </div>
   </div>
 
+  <div class="param-group">
+    <label>Steer Bias <span class="val" id="v_steer_bias">-0.04</span></label>
+    <div class="slider-row">
+      <input type="range" id="steer_bias" min="-0.15" max="0.15" step="0.005" value="-0.04"
+             oninput="updateParam(this,'steer_bias')">
+      <input type="number" id="n_steer_bias" min="-0.15" max="0.15" step="0.005" value="-0.04"
+             onchange="syncParam('steer_bias',this.value)">
+    </div>
+    <div class="hint">Correccion constante de steering (negativo = empuja a la derecha)</div>
+  </div>
+
   <div class="status" id="status"></div>
   <button class="save-btn" id="saveBtn" onclick="saveConfig()">Save Configuration</button>
 </div>
@@ -530,7 +541,7 @@ _lidar_id = [0]
 class ObstacleAvoidanceNode(Node):
     PARAM_NAMES = ['slow_dist', 'stop_dist', 'clear_dist', 'min_pass_time',
                    'lane_change_time', 'return_lane_change_time', 'lane_change_steer',
-                   'post_pass_delay', 'max_speed']
+                   'post_pass_delay', 'max_speed', 'steer_bias']
 
     def __init__(self):
         super().__init__('obstacle_avoidance_server')
@@ -540,6 +551,7 @@ class ObstacleAvoidanceNode(Node):
             'min_pass_time': 7.0, 'lane_change_time': 3.0,
             'return_lane_change_time': 3.0, 'lane_change_steer': 0.4,
             'post_pass_delay': 1.0, 'max_speed': 0.25,
+            'steer_bias': -0.04,
         }
 
         # Load saved config
