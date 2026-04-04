@@ -34,11 +34,11 @@ using namespace std::chrono;
 // ── State machine ──────────────────────────────────────────────
 enum class ParkState : uint8_t {
     SCANNING = 0, PASSING = 1, PULL_OUT = 2,
-    DRIVE_IN = 3, REVERSING = 4, PARKED = 5
+    DRIVE_IN = 3, PARKED = 4
 };
 static const char* S(ParkState s) {
     static const char* n[] = {
-        "SCANNING","PASSING","PULL_OUT","DRIVE_IN","REVERSING","PARKED"
+        "SCANNING","PASSING","PULL_OUT","DRIVE_IN","PARKED"
     };
     return n[static_cast<int>(s)];
 }
@@ -72,7 +72,7 @@ public:
         declare_parameter("pause_time", 0.4);
         declare_parameter("k_center", 0.5);
         declare_parameter("pullout_max_time", 8.0);   // safety timeout only
-        declare_parameter("target_depth", 0.25);
+        declare_parameter("target_depth", 0.12);
 
         load();
 
@@ -185,7 +185,6 @@ private:
             case ParkState::PASSING:   doPassing(); break;
             case ParkState::PULL_OUT:  doPullOut(); break;
             case ParkState::DRIVE_IN:  doDriveIn(); break;
-            case ParkState::REVERSING: doReversing(); break;
             case ParkState::PARKED:    stp(); break;
         }
     }
@@ -320,7 +319,7 @@ private:
     //   meaning the LiDAR now faces the gap entrance.
     // ═══════════════════════════════════════════════════════════
     void doPullOut() {
-        pub(-as_, ts_);   // reverse + positive angular.z → CW yaw
+        pub(as_, -ts_);   // forward + CW yaw → moves away from gap while turning to face it
 
         // Rotate at least 2s before checking for gap
         if (dtS() < 2.0) {
@@ -346,7 +345,6 @@ private:
                         RCLCPP_INFO(get_logger(),
                             "PULL_OUT: gap facing! %.2fm  o1=%.2fm@%.0f° o2=%.2fm@%.0f°",
                             g, objs[i].d, objs[i].a, objs[i+1].d, objs[i+1].a);
-                        drive_dist_ = 0;
                         goPause(ParkState::DRIVE_IN);
                         return;
                     }
@@ -360,7 +358,6 @@ private:
         // Safety timeout only
         if (dtS() >= pomx_) {
             RCLCPP_WARN(get_logger(), "PULL_OUT timeout (%.1fs) -> DRIVE_IN", pomx_);
-            drive_dist_ = 0;
             goPause(ParkState::DRIVE_IN);
             return;
         }
@@ -370,12 +367,13 @@ private:
                         dtS(), objs.size(), pullout_count_, fd_);
     }
 
+
+
     // ═══════════════════════════════════════════════════════════
-    // DRIVE_IN: forward into gap, stop by driven distance
+    // DRIVE_IN: forward into gap, LiDAR faces INTO the gap
     //
-    //   LiDAR faces OUTWARD (away from back wall) so we can't use
-    //   front distance. Stop when driven distance ≥ target_depth.
-    //   Side centering: steer away from whichever side is closer.
+    //   LiDAR sees both side objects (centering) AND the back wall
+    //   (stopping). Stop when front distance ≤ target_depth.
     // ═══════════════════════════════════════════════════════════
     void doDriveIn() {
         auto objs = allObjsInRange();
@@ -399,53 +397,35 @@ private:
             double err_rad = (mid - 180.0) * M_PI / 180.0;
             steer = std::clamp(-kc_ * err_rad, -ma_, ma_);
         } else if (has_l && lo.d < 0.20) {
-            steer = -0.4;  // too close to left, steer right
+            steer = -0.4;
         } else if (has_r && ro.d < 0.20) {
-            steer = 0.4;   // too close to right, steer left
+            steer = 0.4;
         }
 
-        double spd = as_ * 0.6;
-        pub(spd, steer);
-        drive_dist_ += spd * 0.05;
+        pub(as_ * 0.6, steer);
 
-        // Stop: driven distance ≥ target_depth → reverse into spot
-        if (drive_dist_ >= td_) {
+        // Stop: front distance to wall ≤ target_depth
+        if (fd_ <= td_ && fd_ > 0.04) {
             stp();
-            RCLCPP_INFO(get_logger(), "DRIVE_IN done, driven=%.3fm -> REVERSING", drive_dist_);
-            go(ParkState::REVERSING);
+            RCLCPP_INFO(get_logger(), "PARKED! front=%.3fm target=%.3fm", fd_, td_);
+            go(ParkState::PARKED);
             return;
         }
 
-        // Safety: timeout
+        // Safety: max distance (gap ~0.60m deep)
         if (dtS() > 15.0) {
             stp();
-            RCLCPP_WARN(get_logger(), "DRIVE_IN timeout -> REVERSING");
-            go(ParkState::REVERSING);
+            RCLCPP_WARN(get_logger(), "DRIVE_IN timeout -> PARKED");
+            go(ParkState::PARKED);
             return;
         }
 
         if (it_ % 10 == 0)
-            RCLCPP_INFO(get_logger(), "DRIVE_IN: F=%.2f L=%.2f R=%.2f steer=%.2f dist=%.3f/%.3f",
+            RCLCPP_INFO(get_logger(), "DRIVE_IN: F=%.2f L=%.2f R=%.2f steer=%.2f",
                         fd_,
                         has_l ? static_cast<double>(lo.d) : 9.99,
                         has_r ? static_cast<double>(ro.d) : 9.99,
-                        steer, drive_dist_, td_);
-    }
-
-    // ═══════════════════════════════════════════════════════════
-    // REVERSING: back up for 3 seconds, then park
-    // ═══════════════════════════════════════════════════════════
-    void doReversing() {
-        pub(-as_ * 0.6, 0.0);  // straight reverse, slow
-
-        if (dtS() >= 3.0) {
-            stp();
-            RCLCPP_INFO(get_logger(), "PARKED! reversed for 3s");
-            go(ParkState::PARKED);
-        }
-
-        if (it_ % 10 == 0)
-            RCLCPP_INFO(get_logger(), "REVERSING: t=%.1f", dtS());
+                        steer);
     }
 
     // ── Lane following (reused from SCANNING/PASSING) ─────────
@@ -483,12 +463,12 @@ private:
         return o;
     }
 
-    // All objects up to 1.0m — any zone (for PULL_OUT + DRIVE_IN)
+    // All objects up to 2.0m — any zone (for PULL_OUT + DRIVE_IN)
     std::vector<RObj> allObjsInRange() {
         std::vector<RObj> o;
         for (size_t i = 0; i < zd_.size() / 8; i++) {
             float d = zd_[i * 8], a = zd_[i * 8 + 1];
-            if (d >= sdmn_ && d <= 1.0)
+            if (d >= sdmn_ && d <= 2.0)
                 o.push_back({d, a});
         }
         return o;
@@ -541,9 +521,8 @@ private:
     // PASSING state
     double pass_dist_ = 0;
 
-    // PULL_OUT / DRIVE_IN state
+    // PULL_OUT state
     int pullout_count_ = 0;
-    double drive_dist_ = 0;
 
     // Params — lane following
     double kpc_, kph_, kff_, ms_, kvc_, ma_;

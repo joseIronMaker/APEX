@@ -566,7 +566,7 @@ class ParkingServerNode(Node):
         self._param_cache = {
             'min_gap': 0.15, 'approach_speed': 0.10, 'turn_steer': 1.20,
             'pass_distance': 0.55, 'pause_time': 0.4, 'k_center': 0.50,
-            'pullout_max_time': 8.0, 'target_depth': 0.25,
+            'pullout_max_time': 8.0, 'target_depth': 0.12,
             'scan_dist_max': 0.40, 'max_speed': 0.15,
         }
 
