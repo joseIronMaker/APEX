@@ -357,19 +357,11 @@ private:
     void doPullOut() {
         // First 0.3s: center servo
         if (dtS() < 0.3) { stp(); return; }
-        // Next 1.0s: straight reverse to clear car1 (+10cm)
-        if (dtS() < 1.3) {
-            pub(-as_, 0.0);
-            return;
-        }
-        // Arc: reverse + CW, but straighten if too close to car1 on right
-        if (rd_ < 0.10)
-            pub(-as_, 0.0);   // too close to car1, straight reverse
-        else
-            pub(-as_, ts_);   // normal arc
+        // Arc: reverse + CW (wider arc with 0.7 to clear car1)
+        pub(-as_, 0.7);
 
-        // After 2.3s total, check if sides detect objects = inside the gap
-        if (dtS() >= 2.3 && (rd_ < 0.35 || ld_ < 0.35)) {
+        // After 1.5s total, check if sides detect objects = entering the gap
+        if (dtS() >= 1.5 && (rd_ < 0.60 || ld_ < 0.60)) {
             stp();
             RCLCPP_INFO(get_logger(),
                 "PULL_OUT: side detected! L=%.2f R=%.2f -> PARKED", ld_, rd_);
