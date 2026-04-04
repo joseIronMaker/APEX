@@ -86,7 +86,7 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
 
 # Master obstacles
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run navigation_control master_obstacles --ros-args -p kp_cte:=1.7 -p kp_heading:=0.35 -p kff:=0.0 -p max_speed:=0.25 -p min_speed:=0.08 -p steer_bias:=-0.04 -p enabled:=false' > /tmp/master.log 2>&1 &"
+  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run navigation_control master_obstacles --ros-args -p kp_cte:=1.7 -p kp_heading:=0.35 -p kff:=0.0 -p max_speed:=0.25 -p min_speed:=0.08 -p steer_bias:=-0.04 -p lane_change_time:=3.25 -p enabled:=false' > /tmp/master.log 2>&1 &"
 
 # Web UI (puerto 8084)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \

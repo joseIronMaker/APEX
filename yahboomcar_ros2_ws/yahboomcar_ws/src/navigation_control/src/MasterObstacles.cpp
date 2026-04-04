@@ -94,6 +94,7 @@ private:
     int left_clear_count_ = 0;
     std::chrono::steady_clock::time_point state_entry_time_;
     double obstacle_passed_time_ = -1.0;  // time (in state) when obstacle was detected as passed
+    std::vector<float> zones_data_;  // raw cluster data from /obstacle_zones
 
     // Lane change progress (handles blocking by oncoming traffic)
     double lc_progress_ = 0.0;       // accumulated open-loop seconds
@@ -102,6 +103,7 @@ private:
     std::chrono::steady_clock::time_point lc_seg_start_;   // current unblocked segment start
     std::chrono::steady_clock::time_point post_lc_start_;  // when open-loop completed
     int front_clear_count_ = 0;
+    double block_clear_time_ = -1.0;  // when front cleared (for 2s wait)
 
     // === Obstacle avoidance params ===
     double slow_dist_;
@@ -131,7 +133,7 @@ public:
         this->declare_parameter("stop_dist", 0.6);
         this->declare_parameter("clear_dist", 0.65);
         this->declare_parameter("min_pass_time", 7.0);
-        this->declare_parameter("lane_change_time", 3.0);
+        this->declare_parameter("lane_change_time", 3.25);
         this->declare_parameter("lane_change_steer", 0.4);
         this->declare_parameter("return_lane_change_time", 3.0);
         this->declare_parameter("post_pass_delay", 1.0);
@@ -176,6 +178,7 @@ public:
         obstacle_zones_sub_ = this->create_subscription<std_msgs::msg::Float32MultiArray>(
             "/obstacle_zones", 1,
             [this](const std_msgs::msg::Float32MultiArray::SharedPtr msg) {
+                zones_data_ = msg->data;
                 update_tracked_obstacle(msg);
             });
 
@@ -264,6 +267,17 @@ private:
         RCLCPP_INFO(this->get_logger(), "STOPPED");
     }
 
+    // Check narrow forward-left zone (200-210°) for oncoming traffic at <0.8m
+    bool leftLaneBusy() const {
+        for (size_t i = 0; i + 8 <= zones_data_.size(); i += 8) {
+            float dist = zones_data_[i];
+            float angle = zones_data_[i + 1];
+            if (angle >= 200.0f && angle <= 220.0f && dist < 0.9f)
+                return true;
+        }
+        return false;
+    }
+
     double seconds_in_state() const {
         auto now = std::chrono::steady_clock::now();
         return std::chrono::duration<double>(now - state_entry_time_).count();
@@ -284,6 +298,7 @@ private:
             lc_complete_ = false;
             lc_seg_start_ = std::chrono::steady_clock::now();
             front_clear_count_ = 0;
+            block_clear_time_ = -1.0;
             RCLCPP_INFO(this->get_logger(), "Tracking obstacle at %.1f deg", tracked_angle_);
         }
         if (new_state == DriveState::LANE_DRIVING) {
@@ -330,9 +345,9 @@ private:
             break;
 
         case DriveState::STOPPED:
-            // Only pass if LEFT is clear AND FRONT still blocked
+            // Only pass if LEFT is clear AND no oncoming in 200-220° AND FRONT still blocked
             if (front_dist_ < slow_dist_) {
-                if (left_dist_ > clear_dist_) {
+                if (left_dist_ > clear_dist_ && !leftLaneBusy()) {
                     left_clear_count_++;
                     if (left_clear_count_ >= 3) {
                         RCLCPP_INFO(this->get_logger(),
@@ -363,18 +378,25 @@ private:
             if (lc_blocked_) {
                 if (front_dist_ > clear_dist_) {
                     front_clear_count_++;
-                    if (front_clear_count_ >= 3) {
+                    if (front_clear_count_ >= 3 && block_clear_time_ < 0.0) {
+                        block_clear_time_ = t;
+                        RCLCPP_INFO(this->get_logger(),
+                            "PASSING: left lane clearing, waiting 2s");
+                    }
+                    if (block_clear_time_ > 0.0 && (t - block_clear_time_) >= 2.0) {
                         lc_blocked_ = false;
                         front_clear_count_ = 0;
+                        block_clear_time_ = -1.0;
                         post_lc_start_ = std::chrono::steady_clock::now();
                         obstacle_passed_time_ = -1.0;
                         RCLCPP_INFO(this->get_logger(),
-                            "PASSING: left lane clear, resuming overtake");
+                            "PASSING: resuming overtake after 2s wait");
                     }
                 } else {
                     front_clear_count_ = 0;
+                    block_clear_time_ = -1.0;
                 }
-                if (t > 25.0) {
+                if (t > 15.0) {
                     RCLCPP_WARN(this->get_logger(), "PASSING blocked timeout, returning");
                     change_state(DriveState::RETURNING);
                 }
@@ -384,12 +406,14 @@ private:
             {
                 double pt = std::chrono::duration<double>(
                     std::chrono::steady_clock::now() - post_lc_start_).count();
-                // Car in left lane? Pause without breaking sequence
+                // Car in left lane? Check FRONT and LEFT zones
                 if (front_dist_ < stop_dist_) {
                     lc_blocked_ = true;
                     front_clear_count_ = 0;
+                    block_clear_time_ = -1.0;
                     RCLCPP_WARN(this->get_logger(),
-                        "PASSING: car in left lane F=%.2f, pausing", front_dist_);
+                        "PASSING: obstacle in left lane F=%.2f L=%.2f, pausing",
+                        front_dist_, left_dist_);
                     break;
                 }
                 double min_drive = min_pass_time_ - lane_change_time_;

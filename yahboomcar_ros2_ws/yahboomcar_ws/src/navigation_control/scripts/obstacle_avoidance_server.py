@@ -221,11 +221,11 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   </div>
 
   <div class="param-group">
-    <label>Lane Change Time (s) <span class="val" id="v_lane_change_time">3.00</span></label>
+    <label>Lane Change Time (s) <span class="val" id="v_lane_change_time">3.25</span></label>
     <div class="slider-row">
-      <input type="range" id="lane_change_time" min="0.5" max="5.0" step="0.25" value="3.00"
+      <input type="range" id="lane_change_time" min="0.5" max="5.0" step="0.25" value="3.25"
              oninput="updateParam(this,'lane_change_time')">
-      <input type="number" id="n_lane_change_time" min="0.5" max="5.0" step="0.1" value="3.00"
+      <input type="number" id="n_lane_change_time" min="0.5" max="5.0" step="0.1" value="3.25"
              onchange="syncParam('lane_change_time',this.value)">
     </div>
     <div class="hint">Segundos girando open-loop al cambiar de carril (PASSING)</div>
@@ -548,7 +548,7 @@ class ObstacleAvoidanceNode(Node):
         self.nav_enabled = False
         self._param_cache = {
             'slow_dist': 1.0, 'stop_dist': 0.6, 'clear_dist': 0.65,
-            'min_pass_time': 7.0, 'lane_change_time': 3.0,
+            'min_pass_time': 7.0, 'lane_change_time': 3.25,
             'return_lane_change_time': 3.0, 'lane_change_steer': 0.4,
             'post_pass_delay': 1.0, 'max_speed': 0.25,
             'steer_bias': -0.04,

@@ -84,7 +84,7 @@ def generate_launch_description():
                 'stop_dist': 0.6,
                 'clear_dist': 0.65,
                 'min_pass_time': 7.0,
-                'lane_change_time': 3.0,
+                'lane_change_time': 3.25,
                 'return_lane_change_time': 3.0,
                 'lane_change_steer': 0.4,
                 'post_pass_delay': 1.0,
