@@ -12,13 +12,15 @@
 // Publishes:
 //   /cmd_vel (Twist) — steering + velocity
 //
-// Parameters (4+2):
+// Parameters (4+4):
 //   kp_cte      — lateral correction
 //   kp_heading  — angular alignment (replaces Kd)
 //   kff         — curvature feedforward (anticipation)
 //   max_speed   — max forward speed in straights
+//   min_speed   — minimum speed to avoid stalling
 //   kv_curve    — speed reduction factor in curves
 //   max_angular — steering clamp
+//   steer_bias  — constant steering offset (hardware drift)
 // ============================================================
 
 #include <cmath>
@@ -57,20 +59,24 @@ private:
     double max_speed_;     // Max speed in straights
 
     // === Secondary ===
+    double min_speed_;     // Minimum speed to avoid stalling
     double kv_curve_;      // Speed reduction in curves (0-1)
     double max_angular_;   // Steering clamp
+    double steer_bias_;    // Constant steering offset (hardware drift)
 
 public:
     Master() : Node("master_control") {
         // Main gains
-        this->declare_parameter("kp_cte", 1.5);
+        this->declare_parameter("kp_cte", 1.7);
         this->declare_parameter("kp_heading", 0.35);
         this->declare_parameter("kff", 0.0);
         this->declare_parameter("max_speed", 0.25);
 
         // Secondary
+        this->declare_parameter("min_speed", 0.08);
         this->declare_parameter("kv_curve", 0.85);
         this->declare_parameter("max_angular", 1.0);
+        this->declare_parameter("steer_bias", -0.04);
         this->declare_parameter("enabled", false);
 
         load_params();
@@ -103,8 +109,8 @@ public:
         cmd_vel_pub_ = this->create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", 10);
 
         RCLCPP_INFO(this->get_logger(),
-            "Master v2: kp_cte=%.2f kp_head=%.2f kff=%.2f speed=%.2f",
-            kp_cte_, kp_heading_, kff_, max_speed_);
+            "Master v2: kp_cte=%.2f kp_head=%.2f kff=%.2f speed=%.2f bias=%.3f",
+            kp_cte_, kp_heading_, kff_, max_speed_, steer_bias_);
     }
 
     ~Master() {
@@ -121,8 +127,10 @@ private:
         kp_heading_ = this->get_parameter("kp_heading").as_double();
         kff_ = this->get_parameter("kff").as_double();
         max_speed_ = this->get_parameter("max_speed").as_double();
+        min_speed_ = this->get_parameter("min_speed").as_double();
         kv_curve_ = this->get_parameter("kv_curve").as_double();
         max_angular_ = this->get_parameter("max_angular").as_double();
+        steer_bias_ = this->get_parameter("steer_bias").as_double();
         enabled_ = this->get_parameter("enabled").as_bool();
     }
 
@@ -136,8 +144,10 @@ private:
             else if (name == "kp_heading") kp_heading_ = p.as_double();
             else if (name == "kff") kff_ = p.as_double();
             else if (name == "max_speed") max_speed_ = p.as_double();
+            else if (name == "min_speed") min_speed_ = p.as_double();
             else if (name == "kv_curve") kv_curve_ = p.as_double();
             else if (name == "max_angular") max_angular_ = p.as_double();
+            else if (name == "steer_bias") steer_bias_ = p.as_double();
             else if (name == "enabled") {
                 enabled_ = p.as_bool();
                 if (!enabled_) publish_stop();
@@ -192,15 +202,17 @@ private:
 
         double steer = kp_cte_ * cte_ * cte_w
                      + kp_heading_ * heading_ * head_w
-                     + kff_ * curvature_ * curv_w;
+                     + kff_ * curvature_ * curv_w
+                     + steer_bias_;
 
         // ----------------------------------------------------------
         // Scale by detection confidence
         // Low confidence = don't trust strong corrections
         // Floor at 0.3 so it never ignores everything
+        // Bias is preserved: only the correction part scales
         // ----------------------------------------------------------
         float conf_scale = std::max(0.3f, confidence_);
-        steer *= conf_scale;
+        steer = (steer - steer_bias_) * conf_scale + steer_bias_;
 
         steer = std::clamp(steer, -max_angular_, max_angular_);
 
@@ -217,7 +229,7 @@ private:
         else if (lane_state_ == 3) speed *= 0.8;  // RECOVERING
 
         // Minimum to avoid stalling
-        speed = std::max(0.05, speed);
+        speed = std::max(min_speed_, speed);
 
         // ----------------------------------------------------------
         // Publish
