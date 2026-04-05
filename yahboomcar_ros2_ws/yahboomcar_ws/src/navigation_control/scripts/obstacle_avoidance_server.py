@@ -66,6 +66,11 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
 .stop-btn { padding: 10px 32px; background: #da3633; color: #fff; border: 2px solid #f85149;
             border-radius: 8px; font-size: 1em; cursor: pointer; font-weight: bold; }
 .stop-btn:hover { background: #f85149; }
+.dir-btn { padding: 10px 20px; background: #1f6feb; color: #fff; border: 2px solid #388bfd;
+           border-radius: 8px; font-size: 1em; cursor: pointer; font-weight: bold; }
+.dir-btn:hover { background: #388bfd; }
+.dir-btn.ccw { background: #6e40c9; border-color: #8b5cf6; }
+.dir-btn.ccw:hover { background: #8b5cf6; }
 .nav-status { font-size: 1.1em; font-weight: bold; min-width: 110px; text-align: center; }
 .nav-status.stopped { color: #f85149; }
 .nav-status.running { color: #3fb950; }
@@ -156,6 +161,8 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   <button class="start-btn" onclick="navControl('start')">START</button>
   <div class="nav-status stopped" id="navStatus">STOPPED</div>
   <button class="stop-btn" onclick="navControl('stop')">STOP</button>
+  <div style="border-left: 2px solid #30363d; height: 30px; margin: 0 4px;"></div>
+  <button class="dir-btn" id="dirBtn" onclick="toggleDirection()">CW &#x27F3;</button>
 </div>
 
 <div class="distances">
@@ -381,6 +388,34 @@ function saveConfig() {
     });
 }
 
+let currentCW = true;
+function toggleDirection() {
+  let newCW = !currentCW;
+  let dirName = newCW ? 'HORARIO (CW)' : 'ANTIHORARIO (CCW)';
+  if (!confirm('Cambiar a ' + dirName + '?\\n\\nEsto invierte steer_bias y el sentido de rebase.')) return;
+  fetch('/set_direction', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({clockwise: newCW})
+  })
+  .then(r => r.json())
+  .then(d => {
+    if (d.ok) {
+      currentCW = newCW;
+      let btn = document.getElementById('dirBtn');
+      btn.textContent = newCW ? 'CW \\u27F3' : 'CCW \\u27F2';
+      btn.className = newCW ? 'dir-btn' : 'dir-btn ccw';
+      // Update steer_bias in UI (it was auto-flipped)
+      if (d.steer_bias !== undefined) {
+        syncParam('steer_bias', d.steer_bias);
+      }
+      document.getElementById('status').textContent = '\\u2713 Direction: ' + (newCW ? 'CW' : 'CCW');
+      document.getElementById('status').style.color = '#3fb950';
+    }
+  })
+  .catch(() => { document.getElementById('status').textContent = 'Direction change failed'; });
+}
+
 function distColor(d) {
   if (d < 0.4) return 'close';
   if (d < 0.8) return 'mid';
@@ -417,6 +452,12 @@ fetch('/get_nav_state').then(r => r.json()).then(d => {
   let st = document.getElementById('navStatus');
   st.textContent = d.enabled ? 'RUNNING' : 'STOPPED';
   st.className = 'nav-status ' + (d.enabled ? 'running' : 'stopped');
+  if (d.clockwise !== undefined) {
+    currentCW = d.clockwise;
+    let btn = document.getElementById('dirBtn');
+    btn.textContent = currentCW ? 'CW \\u27F3' : 'CCW \\u27F2';
+    btn.className = currentCW ? 'dir-btn' : 'dir-btn ccw';
+  }
 });
 </script>
 </body></html>'''
@@ -467,7 +508,7 @@ class MJPEGHandler(BaseHTTPRequestHandler):
             self._json_response(ros_node.get_current_params())
 
         elif self.path == '/get_nav_state':
-            self._json_response({'enabled': ros_node.nav_enabled})
+            self._json_response({'enabled': ros_node.nav_enabled, 'clockwise': ros_node.clockwise})
 
         elif self.path == '/get_distances':
             with obstacle_lock:
@@ -507,9 +548,24 @@ class MJPEGHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 self._json_response({'ok': False, 'error': str(e)}, 400)
 
+        elif self.path == '/set_direction':
+            try:
+                ok, msg, new_bias = ros_node.set_direction(data.get('clockwise', True))
+                resp = {'ok': ok, 'message': msg}
+                if new_bias is not None:
+                    resp['steer_bias'] = new_bias
+                self._json_response(resp)
+            except Exception as e:
+                self._json_response({'ok': False, 'error': str(e)}, 400)
+
         elif self.path == '/save_config':
             try:
                 params = ros_node.get_current_params()
+                # Save per-direction biases so restart always loads correctly
+                params['cw_steer_bias'] = ros_node._cw_bias
+                params['ccw_steer_bias'] = ros_node._ccw_bias
+                # steer_bias in file = always the CW value (startup default)
+                params['steer_bias'] = ros_node._cw_bias
                 os.makedirs(os.path.dirname(CONFIG_FILE), exist_ok=True)
                 with open(CONFIG_FILE, 'w') as f:
                     json.dump(params, f, indent=2)
@@ -546,6 +602,11 @@ class ObstacleAvoidanceNode(Node):
     def __init__(self):
         super().__init__('obstacle_avoidance_server')
         self.nav_enabled = False
+        self.clockwise = True
+        self._cw_bias = -0.04
+        self._ccw_bias = 0.08
+        self._default_cw_bias = -0.04
+        self._default_ccw_bias = 0.08
         self._param_cache = {
             'slow_dist': 1.0, 'stop_dist': 0.6, 'clear_dist': 0.65,
             'min_pass_time': 7.0, 'lane_change_time': 3.25,
@@ -562,6 +623,13 @@ class ObstacleAvoidanceNode(Node):
                 for k in self.PARAM_NAMES:
                     if k in saved:
                         self._param_cache[k] = saved[k]
+                # Restore per-direction biases
+                if 'cw_steer_bias' in saved:
+                    self._cw_bias = saved['cw_steer_bias']
+                if 'ccw_steer_bias' in saved:
+                    self._ccw_bias = saved['ccw_steer_bias']
+                # Always start in CW — force CW bias
+                self._param_cache['steer_bias'] = self._cw_bias
                 self.get_logger().info(f'Loaded config from {CONFIG_FILE}')
             except Exception as e:
                 self.get_logger().error(f'Error loading config: {e}')
@@ -703,6 +771,29 @@ class ObstacleAvoidanceNode(Node):
             return ok, msg
         except Exception as e:
             return False, str(e)
+
+    def set_direction(self, clockwise):
+        try:
+            p = RosParameter()
+            p.name = 'clockwise'
+            pv = ParameterValue()
+            pv.type = ParameterType.PARAMETER_BOOL
+            pv.bool_value = clockwise
+            p.value = pv
+            ok, msg = self._call_set_params([p])
+            if ok:
+                # Save current bias for current direction, load new direction's bias
+                if self.clockwise:
+                    self._cw_bias = self._param_cache['steer_bias']
+                else:
+                    self._ccw_bias = self._param_cache['steer_bias']
+                self.clockwise = clockwise
+                new_bias = self._cw_bias if clockwise else self._ccw_bias
+                self._param_cache['steer_bias'] = new_bias
+                return ok, msg, new_bias
+            return ok, msg, None
+        except Exception as e:
+            return False, str(e), None
 
     def get_current_params(self):
         return dict(self._param_cache)

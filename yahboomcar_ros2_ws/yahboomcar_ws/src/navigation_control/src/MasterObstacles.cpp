@@ -18,7 +18,8 @@
 // then resume lane following once in the new lane.
 //
 // Zones (front=180°): RIGHT=70-150°, FRONT=150-210°, LEFT=210-290°
-// Flow: circula DERECHA, rebasa por IZQUIERDA (como en Mexico)
+// CW (clockwise, default): circula DERECHA, rebasa por IZQUIERDA
+// CCW (counter-clockwise): circula IZQUIERDA, rebasa por DERECHA
 // ============================================================
 
 #include <cmath>
@@ -83,6 +84,9 @@ private:
     double kv_curve_;
     double max_angular_;
     double steer_bias_;
+    double cw_steer_bias_;   // saved bias for CW mode
+    double ccw_steer_bias_;  // saved bias for CCW mode
+    bool clockwise_;         // true=CW (drive right, pass left), false=CCW (mirror)
 
     // === Obstacle avoidance state ===
     DriveState drive_state_ = DriveState::LANE_DRIVING;
@@ -126,6 +130,8 @@ public:
         this->declare_parameter("kv_curve", 0.85);
         this->declare_parameter("max_angular", 1.0);
         this->declare_parameter("steer_bias", -0.04);
+        this->declare_parameter("ccw_steer_bias", 0.08);
+        this->declare_parameter("clockwise", true);
         this->declare_parameter("enabled", false);
 
         // Obstacle avoidance params
@@ -188,9 +194,10 @@ public:
 
         RCLCPP_INFO(this->get_logger(),
             "Master v3 (Obstacles): speed=%.2f slow=%.2f stop=%.2f "
-            "lc_time=%.1f lc_steer=%.2f min_pass=%.1f",
+            "lc_time=%.1f lc_steer=%.2f min_pass=%.1f dir=%s",
             max_speed_, slow_dist_, stop_dist_,
-            lane_change_time_, lane_change_steer_, min_pass_time_);
+            lane_change_time_, lane_change_steer_, min_pass_time_,
+            clockwise_ ? "CW" : "CCW");
     }
 
     ~MasterObstacles() {
@@ -211,6 +218,9 @@ private:
         kv_curve_ = this->get_parameter("kv_curve").as_double();
         max_angular_ = this->get_parameter("max_angular").as_double();
         steer_bias_ = this->get_parameter("steer_bias").as_double();
+        ccw_steer_bias_ = this->get_parameter("ccw_steer_bias").as_double();
+        cw_steer_bias_ = steer_bias_;  // initial steer_bias is the CW value
+        clockwise_ = this->get_parameter("clockwise").as_bool();
         enabled_ = this->get_parameter("enabled").as_bool();
 
         slow_dist_ = this->get_parameter("slow_dist").as_double();
@@ -237,6 +247,19 @@ private:
             else if (name == "kv_curve") kv_curve_ = p.as_double();
             else if (name == "max_angular") max_angular_ = p.as_double();
             else if (name == "steer_bias") steer_bias_ = p.as_double();
+            else if (name == "clockwise") {
+                bool new_cw = p.as_bool();
+                if (new_cw != clockwise_) {
+                    // Save current bias for current direction
+                    if (clockwise_) cw_steer_bias_ = steer_bias_;
+                    else ccw_steer_bias_ = steer_bias_;
+                    // Switch and load the other direction's bias
+                    clockwise_ = new_cw;
+                    steer_bias_ = clockwise_ ? cw_steer_bias_ : ccw_steer_bias_;
+                    RCLCPP_INFO(this->get_logger(), "Direction: %s — steer_bias=%.3f",
+                                clockwise_ ? "CLOCKWISE" : "COUNTER-CLOCKWISE", steer_bias_);
+                }
+            }
             else if (name == "enabled") {
                 enabled_ = p.as_bool();
                 if (!enabled_) {
@@ -267,16 +290,24 @@ private:
         RCLCPP_INFO(this->get_logger(), "STOPPED");
     }
 
-    // Check narrow forward-left zone (200-210°) for oncoming traffic at <0.8m
-    bool leftLaneBusy() const {
+    // Check if the passing lane has oncoming traffic
+    // CW: left lane (200-220°), CCW: right lane (140-160°)
+    bool passLaneBusy() const {
+        float lo = clockwise_ ? 200.0f : 140.0f;
+        float hi = clockwise_ ? 220.0f : 160.0f;
         for (size_t i = 0; i + 8 <= zones_data_.size(); i += 8) {
             float dist = zones_data_[i];
             float angle = zones_data_[i + 1];
-            if (angle >= 200.0f && angle <= 220.0f && dist < 0.9f)
+            if (angle >= lo && angle <= hi && dist < 0.9f)
                 return true;
         }
         return false;
     }
+
+    // Distance to pass side (CW: left, CCW: right)
+    float pass_side_dist() const { return clockwise_ ? left_dist_ : right_dist_; }
+    // Distance to return side (CW: right, CCW: left)
+    float return_side_dist() const { return clockwise_ ? right_dist_ : left_dist_; }
 
     double seconds_in_state() const {
         auto now = std::chrono::steady_clock::now();
@@ -345,13 +376,14 @@ private:
             break;
 
         case DriveState::STOPPED:
-            // Only pass if LEFT is clear AND no oncoming in 200-220° AND FRONT still blocked
+            // Only pass if pass-side is clear AND no oncoming AND FRONT still blocked
             if (front_dist_ < slow_dist_) {
-                if (left_dist_ > clear_dist_ && !leftLaneBusy()) {
+                if (pass_side_dist() > clear_dist_ && !passLaneBusy()) {
                     left_clear_count_++;
                     if (left_clear_count_ >= 3) {
                         RCLCPP_INFO(this->get_logger(),
-                            "Left clear (%.2fm > %.2fm), initiating pass", left_dist_, clear_dist_);
+                            "%s clear (%.2fm > %.2fm), initiating pass",
+                            clockwise_ ? "Left" : "Right", pass_side_dist(), clear_dist_);
                         change_state(DriveState::PASSING);
                     }
                 } else {
@@ -374,14 +406,14 @@ private:
         case DriveState::PASSING:
             // ── Still in open-loop: handled in control_loop ──
             if (!lc_complete_) break;
-            // ── Post lane-change: blocked by car in left lane ──
+            // ── Post lane-change: blocked by car in pass lane ──
             if (lc_blocked_) {
                 if (front_dist_ > clear_dist_) {
                     front_clear_count_++;
                     if (front_clear_count_ >= 3 && block_clear_time_ < 0.0) {
                         block_clear_time_ = t;
                         RCLCPP_INFO(this->get_logger(),
-                            "PASSING: left lane clearing, waiting 2s");
+                            "PASSING: pass lane clearing, waiting 2s");
                     }
                     if (block_clear_time_ > 0.0 && (t - block_clear_time_) >= 2.0) {
                         lc_blocked_ = false;
@@ -402,29 +434,31 @@ private:
                 }
                 break;
             }
-            // ── In left lane, lane following ──
+            // ── In pass lane, lane following ──
             {
                 double pt = std::chrono::duration<double>(
                     std::chrono::steady_clock::now() - post_lc_start_).count();
-                // Car in left lane? Check FRONT and LEFT zones
+                // Car in pass lane? Check FRONT
                 if (front_dist_ < stop_dist_) {
                     lc_blocked_ = true;
                     front_clear_count_ = 0;
                     block_clear_time_ = -1.0;
                     RCLCPP_WARN(this->get_logger(),
-                        "PASSING: obstacle in left lane F=%.2f L=%.2f, pausing",
-                        front_dist_, left_dist_);
+                        "PASSING: obstacle in pass lane F=%.2f pass=%.2f, pausing",
+                        front_dist_, pass_side_dist());
                     break;
                 }
                 double min_drive = min_pass_time_ - lane_change_time_;
                 if (pt > min_drive) {
-                    bool angle_passed = (tracked_angle_ >= 70.0f && tracked_angle_ <= 75.0f);
-                    bool right_clear = (right_dist_ > clear_dist_);
-                    if ((angle_passed || right_clear) && obstacle_passed_time_ < 0.0) {
+                    bool angle_passed = clockwise_
+                        ? (tracked_angle_ >= 70.0f && tracked_angle_ <= 75.0f)
+                        : (tracked_angle_ >= 285.0f && tracked_angle_ <= 290.0f);
+                    bool return_clear = (return_side_dist() > clear_dist_);
+                    if ((angle_passed || return_clear) && obstacle_passed_time_ < 0.0) {
                         obstacle_passed_time_ = pt;
                         RCLCPP_INFO(this->get_logger(),
-                            "Obstacle passed (trk=%.0f, R=%.2f), driving %.1fs more",
-                            tracked_angle_, right_dist_, post_pass_delay_);
+                            "Obstacle passed (trk=%.0f, ret=%.2f), driving %.1fs more",
+                            tracked_angle_, return_side_dist(), post_pass_delay_);
                     }
                     if (obstacle_passed_time_ > 0.0 && (pt - obstacle_passed_time_) >= post_pass_delay_) {
                         RCLCPP_INFO(this->get_logger(),
@@ -506,11 +540,10 @@ private:
 
         // === OPEN-LOOP LANE CHANGE: steer without lane detection ===
         if (drive_state_ == DriveState::PASSING && !lc_complete_) {
-            // Steer LEFT: no obstacle checks during open-loop
-            // (original obstacle is still in FRONT zone; e-stop at 15cm is safety net)
+            // Steer toward pass lane: CW=left(+), CCW=right(-)
             geometry_msgs::msg::Twist twist;
             twist.linear.x = max_speed_ * 0.5;
-            twist.angular.z = lane_change_steer_;
+            twist.angular.z = (clockwise_ ? 1.0 : -1.0) * lane_change_steer_;
             cmd_vel_pub_->publish(twist);
             auto now = std::chrono::steady_clock::now();
             double seg = std::chrono::duration<double>(now - lc_seg_start_).count();
@@ -522,7 +555,7 @@ private:
             log_control(t, twist.angular.z, twist.linear.x);
             return;
         }
-        // Post-lane-change: blocked by car in left lane → pause in place
+        // Post-lane-change: blocked by car in pass lane → pause in place
         if (drive_state_ == DriveState::PASSING && lc_blocked_) {
             geometry_msgs::msg::Twist stop;
             cmd_vel_pub_->publish(stop);
@@ -530,10 +563,10 @@ private:
             return;
         }
         if (drive_state_ == DriveState::RETURNING && t < return_lane_change_time_) {
-            // Steer RIGHT: negative angular.z, slow speed
+            // Steer back to home lane: CW=right(-), CCW=left(+)
             geometry_msgs::msg::Twist twist;
             twist.linear.x = max_speed_ * 0.5;
-            twist.angular.z = -lane_change_steer_;
+            twist.angular.z = (clockwise_ ? -1.0 : 1.0) * lane_change_steer_;
             cmd_vel_pub_->publish(twist);
             log_control(t, twist.angular.z, twist.linear.x);
             return;
@@ -600,12 +633,12 @@ private:
             break;
 
         case DriveState::PASSING:
-            // After lane change: driving in left lane with lane following
+            // After lane change: driving in pass lane with lane following
             speed *= 0.4;
             break;
 
         case DriveState::RETURNING:
-            // After lane change: driving in right lane with lane following
+            // After lane change: driving back to home lane with lane following
             speed *= 0.4;
             break;
         }
