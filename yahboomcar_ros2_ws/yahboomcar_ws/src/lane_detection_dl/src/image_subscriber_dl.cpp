@@ -62,7 +62,7 @@ public:
         declare_parameter<int>("recovery_blend_frames", 10);
         declare_parameter<double>("one_line_survival_frames", 15);
         declare_parameter<double>("confidence_ema_alpha", 0.9);
-        declare_parameter<int>("max_inertial_frames", 90);
+        declare_parameter<int>("max_inertial_frames", 20);
         declare_parameter<double>("inertial_straighten_rate", 0.005);
         // Bird-eye perspective parameters (same defaults as classical)
         declare_parameter<int>("persp_top_left_pct", 16);
@@ -190,6 +190,7 @@ public:
         last_frame_time_ = std::chrono::steady_clock::now();
         watchdog_recovering_ = false;
         inertial_active_ = false;
+        master_stopped_for_recovery_ = false;
 
         // Inertial timer: 100ms (10Hz) — publishes last steering when camera drops
         inertial_timer_ = create_wall_timer(
@@ -303,6 +304,7 @@ private:
     std::chrono::steady_clock::time_point watchdog_recovery_start_;
     bool watchdog_recovering_;
     bool inertial_active_;
+    bool master_stopped_for_recovery_;
 
     // FPS tracking
     double current_fps_;
@@ -323,6 +325,8 @@ private:
     OnSetParametersCallbackHandle::SharedPtr on_set_parameters_callback_;
 
     // ========== Inertial Fallback (frame dropout) ==========
+    // Strategy: <2s → keep driving with last steering (covers Level 1 / jitter)
+    //           >2s → STOP robot, let watchdog recover, resume when camera returns
     void inertial_tick() {
         if (!processing_enabled_) return;
 
@@ -335,38 +339,52 @@ private:
                 RCLCPP_INFO(get_logger(), "Camera recovered — exiting inertial mode");
                 inertial_active_ = false;
                 inertial_frames_ = 0;
+                // Re-enable master if we stopped it
+                if (master_stopped_for_recovery_) {
+                    RCLCPP_INFO(get_logger(), "Re-enabling master — resuming driving");
+                    std::system("ros2 param set /master_control enabled true > /dev/null 2>&1 &");
+                    master_stopped_for_recovery_ = false;
+                }
             }
             return;
         }
 
-        // No frames for 500ms+ → publish inertial control_ref so robot keeps driving
+        // No frames for 500ms+ → inertial navigation
         if (!inertial_active_) {
             RCLCPP_WARN(get_logger(), "Frame dropout — entering inertial navigation");
             inertial_active_ = true;
             inertial_frames_ = 0;
         }
 
-        if (inertial_frames_ >= max_inertial_frames_) return;  // fuel exhausted, stop publishing
         inertial_frames_++;
 
-        float blend = std::min(1.0f,
-            (float)inertial_frames_ * (float)inertial_straighten_rate_);
+        // Phase 1 (<2s): keep driving with last steering values
+        if (inertial_frames_ <= max_inertial_frames_) {
+            float blend = std::min(1.0f,
+                (float)inertial_frames_ * (float)inertial_straighten_rate_);
 
-        geometry_msgs::msg::Vector3 ref;
-        ref.x = last_cte_ * (1.0f - blend);    // CTE decays
-        ref.y = last_heading_;                   // heading preserved
-        ref.z = last_curvature_;                 // curvature preserved
-        control_ref_pub_->publish(ref);
+            geometry_msgs::msg::Vector3 ref;
+            ref.x = last_cte_ * (1.0f - blend);    // CTE decays
+            ref.y = last_heading_;                   // heading preserved
+            ref.z = last_curvature_;                 // curvature preserved
+            control_ref_pub_->publish(ref);
 
-        // Publish confidence (decaying)
-        std_msgs::msg::Float32 conf_msg;
-        conf_msg.data = std::max(0.0f, (float)ema_confidence_ * (1.0f - blend));
-        confidence_pub_->publish(conf_msg);
+            std_msgs::msg::Float32 conf_msg;
+            conf_msg.data = std::max(0.0f, (float)ema_confidence_ * (1.0f - blend));
+            confidence_pub_->publish(conf_msg);
 
-        // Publish lane state
-        std_msgs::msg::UInt8 state_msg;
-        state_msg.data = RECOVERING;
-        lane_state_pub_->publish(state_msg);
+            std_msgs::msg::UInt8 state_msg;
+            state_msg.data = RECOVERING;
+            lane_state_pub_->publish(state_msg);
+            return;
+        }
+
+        // Phase 2 (>2s): stop robot — recovery is handling it
+        if (!master_stopped_for_recovery_) {
+            RCLCPP_WARN(get_logger(), "Dropout > 2s — stopping robot for safe recovery");
+            std::system("ros2 param set /master_control enabled false > /dev/null 2>&1 &");
+            master_stopped_for_recovery_ = true;
+        }
     }
 
     // ========== Camera Watchdog ==========
@@ -381,7 +399,7 @@ private:
         if (watchdog_recovering_) {
             auto recovery_secs = std::chrono::duration_cast<std::chrono::seconds>(
                 now - watchdog_recovery_start_).count();
-            if (recovery_secs > 15) {
+            if (recovery_secs > 10) {
                 RCLCPP_ERROR(get_logger(),
                     "WATCHDOG: Recovery failed after %lds, retrying", recovery_secs);
                 watchdog_recovering_ = false;  // allow retry
@@ -396,7 +414,7 @@ private:
         watchdog_recovery_start_ = now;
         RCLCPP_WARN(get_logger(), "WATCHDOG: No frame for %lds — launching recovery", no_frame_secs);
 
-        std::system("nohup /home/jetson/camera_recovery.sh > /dev/null 2>&1 &");
+        std::system("nohup /home/jetson/camera_recovery.sh >> /tmp/camera_recovery.log 2>&1 &");
 
         RCLCPP_WARN(get_logger(), "WATCHDOG: Recovery script launched in background");
     }
