@@ -69,6 +69,11 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
 .stop-btn { padding: 10px 32px; background: #da3633; color: #fff; border: 2px solid #f85149;
             border-radius: 8px; font-size: 1em; cursor: pointer; font-weight: bold; }
 .stop-btn:hover { background: #f85149; }
+.dir-btn { padding: 10px 20px; background: #1f6feb; color: #fff; border: 2px solid #388bfd;
+           border-radius: 8px; font-size: 1em; cursor: pointer; font-weight: bold; }
+.dir-btn:hover { background: #388bfd; }
+.dir-btn.ccw { background: #6e40c9; border-color: #8b5cf6; }
+.dir-btn.ccw:hover { background: #8b5cf6; }
 .nav-status { font-size: 1.1em; font-weight: bold; min-width: 110px; text-align: center; }
 .nav-status.stopped { color: #f85149; }
 .nav-status.running { color: #3fb950; }
@@ -159,6 +164,8 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   <button class="start-btn" onclick="navControl('start')">START</button>
   <div class="nav-status stopped" id="navStatus">STOPPED</div>
   <button class="stop-btn" onclick="navControl('stop')">STOP</button>
+  <div style="border-left: 2px solid #30363d; height: 30px; margin: 0 4px;"></div>
+  <button class="dir-btn" id="dirBtn" onclick="toggleDirection()">CW &#x27F3;</button>
 </div>
 
 <div class="info-row">
@@ -380,6 +387,30 @@ function saveConfig() {
     });
 }
 
+let currentCW = true;
+function toggleDirection() {
+  let newCW = !currentCW;
+  let dirName = newCW ? 'HORARIO (CW)' : 'ANTIHORARIO (CCW)';
+  if (!confirm('Cambiar a ' + dirName + '?\\n\\nEsto cambia el lado de escaneo y la direccion del arco.')) return;
+  fetch('/set_direction', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({clockwise: newCW})
+  })
+  .then(r => r.json())
+  .then(d => {
+    if (d.ok) {
+      currentCW = newCW;
+      let btn = document.getElementById('dirBtn');
+      btn.textContent = newCW ? 'CW \\u27F3' : 'CCW \\u27F2';
+      btn.className = newCW ? 'dir-btn' : 'dir-btn ccw';
+      document.getElementById('status').textContent = '\\u2713 Direction: ' + (newCW ? 'CW' : 'CCW');
+      document.getElementById('status').style.color = '#3fb950';
+    }
+  })
+  .catch(() => { document.getElementById('status').textContent = 'Direction change failed'; });
+}
+
 function distColor(d) {
   if (d < 0.2) return 'close';
   if (d < 0.5) return 'mid';
@@ -425,6 +456,12 @@ fetch('/get_nav_state').then(r => r.json()).then(d => {
   let st = document.getElementById('navStatus');
   st.textContent = d.enabled ? 'RUNNING' : 'STOPPED';
   st.className = 'nav-status ' + (d.enabled ? 'running' : 'stopped');
+  if (d.clockwise !== undefined) {
+    currentCW = d.clockwise;
+    let btn = document.getElementById('dirBtn');
+    btn.textContent = currentCW ? 'CW \\u27F3' : 'CCW \\u27F2';
+    btn.className = currentCW ? 'dir-btn' : 'dir-btn ccw';
+  }
 });
 </script>
 </body></html>'''
@@ -475,7 +512,7 @@ class MJPEGHandler(BaseHTTPRequestHandler):
             self._json_response(ros_node.get_current_params())
 
         elif self.path == '/get_nav_state':
-            self._json_response({'enabled': ros_node.nav_enabled})
+            self._json_response({'enabled': ros_node.nav_enabled, 'clockwise': ros_node.clockwise})
 
         elif self.path == '/get_distances':
             with obstacle_lock:
@@ -520,6 +557,13 @@ class MJPEGHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 self._json_response({'ok': False, 'error': str(e)}, 400)
 
+        elif self.path == '/set_direction':
+            try:
+                ok, msg = ros_node.set_direction(data.get('clockwise', True))
+                self._json_response({'ok': ok, 'message': msg})
+            except Exception as e:
+                self._json_response({'ok': False, 'error': str(e)}, 400)
+
         elif self.path == '/save_config':
             try:
                 params = ros_node.get_current_params()
@@ -552,6 +596,7 @@ class ParkingServerNode(Node):
     def __init__(self):
         super().__init__('parking_server')
         self.nav_enabled = False
+        self.clockwise = True
         self._param_cache = {
             'min_gap': 0.15, 'approach_speed': 0.10, 'turn_steer': 0.765,
             'pause_time': 0.4, 'k_center': 0.50,
@@ -724,6 +769,21 @@ class ParkingServerNode(Node):
                         self._cmd_pub.publish(Twist())
                 except Exception:
                     pass
+            return ok, msg
+        except Exception as e:
+            return False, str(e)
+
+    def set_direction(self, clockwise):
+        try:
+            p = RosParameter()
+            p.name = 'clockwise'
+            pv = ParameterValue()
+            pv.type = ParameterType.PARAMETER_BOOL
+            pv.bool_value = clockwise
+            p.value = pv
+            ok, msg = self._call_set_params([p])
+            if ok:
+                self.clockwise = clockwise
             return ok, msg
         except Exception as e:
             return False, str(e)

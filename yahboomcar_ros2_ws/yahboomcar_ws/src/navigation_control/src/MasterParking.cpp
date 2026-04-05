@@ -13,8 +13,12 @@
  *   DRIVE_IN:  forward with LiDAR centering, stop when front dist ≤ target
  *
  * Ackermann convention on Yahboom:
- *   pub(-speed, +steer) → CW yaw (proven, rear goes right)
- *   pub(-speed, -steer) → ZERO rotation (hardware limitation)
+ *   pub(-speed, +steer) → CW yaw (rear goes right)
+ *   pub(-speed, -steer) → CCW yaw (rear goes left)
+ *
+ * Supports clockwise (default) and counter-clockwise driving:
+ *   CW:  scan RIGHT, arc right into gap
+ *   CCW: scan LEFT, arc left into gap
  */
 
 #include <rclcpp/rclcpp.hpp>
@@ -51,12 +55,15 @@ class MasterParking : public rclcpp::Node {
 public:
     MasterParking() : Node("master_parking") {
         // Lane following
-        declare_parameter("kp_cte", 1.5);
+        declare_parameter("kp_cte", 1.7);
         declare_parameter("kp_heading", 0.35);
         declare_parameter("kff", 0.0);
         declare_parameter("max_speed", 0.15);
         declare_parameter("kv_curve", 0.85);
         declare_parameter("max_angular", 1.0);
+        declare_parameter("steer_bias", -0.04);
+        declare_parameter("ccw_steer_bias", 0.08);
+        declare_parameter("clockwise", true);
         declare_parameter("enabled", false);
 
         // Detection
@@ -68,6 +75,7 @@ public:
         // Maneuver
         declare_parameter("approach_speed", 0.10);
         declare_parameter("turn_steer", 0.765);
+        declare_parameter("ccw_turn_steer", 0.825);
         declare_parameter("pause_time", 0.4);
         declare_parameter("k_center", 0.5);
         declare_parameter("pullout_max_time", 8.0);   // safety timeout only
@@ -98,7 +106,7 @@ public:
             [this](const std::vector<rclcpp::Parameter>& ps) { return onParam(ps); });
 
         timer_ = create_wall_timer(50ms, std::bind(&MasterParking::tick, this));
-        RCLCPP_INFO(get_logger(), "master_parking ready (forward parking, fully LiDAR-guided)");
+        RCLCPP_INFO(get_logger(), "master_parking ready (LiDAR-guided, dir=%s)", cw_ ? "CW" : "CCW");
     }
 
     ~MasterParking() {
@@ -116,6 +124,10 @@ private:
         ms_  = get_parameter("max_speed").as_double();
         kvc_ = get_parameter("kv_curve").as_double();
         ma_  = get_parameter("max_angular").as_double();
+        sb_  = get_parameter("steer_bias").as_double();
+        ccw_sb_ = get_parameter("ccw_steer_bias").as_double();
+        cw_sb_ = sb_;  // initial steer_bias is the CW value
+        cw_  = get_parameter("clockwise").as_bool();
         en_  = get_parameter("enabled").as_bool();
 
         sdmn_ = get_parameter("scan_dist_min").as_double();
@@ -125,6 +137,8 @@ private:
 
         as_   = get_parameter("approach_speed").as_double();
         ts_   = get_parameter("turn_steer").as_double();
+        ccw_ts_ = get_parameter("ccw_turn_steer").as_double();
+        cw_ts_ = ts_;  // initial turn_steer is the CW value
         pst_  = get_parameter("pause_time").as_double();
         kc_   = get_parameter("k_center").as_double();
         pomx_ = get_parameter("pullout_max_time").as_double();
@@ -140,6 +154,20 @@ private:
             else if (n == "max_speed")          ms_  = p.as_double();
             else if (n == "kv_curve")           kvc_ = p.as_double();
             else if (n == "max_angular")        ma_  = p.as_double();
+            else if (n == "max_angular")        ma_  = p.as_double();
+            else if (n == "steer_bias")         sb_  = p.as_double();
+            else if (n == "clockwise") {
+                bool new_cw = p.as_bool();
+                if (new_cw != cw_) {
+                    if (cw_) { cw_sb_ = sb_; cw_ts_ = ts_; }
+                    else     { ccw_sb_ = sb_; ccw_ts_ = ts_; }
+                    cw_ = new_cw;
+                    sb_ = cw_ ? cw_sb_ : ccw_sb_;
+                    ts_ = cw_ ? cw_ts_ : ccw_ts_;
+                    RCLCPP_INFO(get_logger(), "Direction: %s — bias=%.3f turn=%.3f",
+                                cw_ ? "CW" : "CCW", sb_, ts_);
+                }
+            }
             else if (n == "enabled") {
                 en_ = p.as_bool();
                 if (!en_) { st_ = ParkState::SCANNING; resetScan(); }
@@ -199,12 +227,12 @@ private:
     }
 
     // ═══════════════════════════════════════════════════════════
-    // SCANNING: lane follow + detect gap on right side
-    //   Method 1 (sim):  2+ right objects with gap ≥ min_gap
+    // SCANNING: lane follow + detect gap on scan side (CW=right, CCW=left)
+    //   Method 1 (sim):  2+ objects with gap ≥ min_gap
     //   Method 2 (seq):  car1 → empty → car2 temporal pattern
     // ═══════════════════════════════════════════════════════════
     void doScan() {
-        auto right = rObjs();
+        auto right = scanObjs();
         bool has_right = !right.empty();
 
         if (scan_seq_ != ScanSeq::IDLE || has_right) laneSlow(); else laneFull();
@@ -250,7 +278,7 @@ private:
                     if (seq_frames_ >= gcf_) {
                         scan_seq_ = ScanSeq::GAP;
                         seq_frames_ = 0;
-                        RCLCPP_INFO(get_logger(), "SEQ: -> GAP (right cleared)");
+                        RCLCPP_INFO(get_logger(), "SEQ: -> GAP (scan side cleared)");
                     }
                 } else { seq_frames_ = 0; }
                 break;
@@ -285,17 +313,17 @@ private:
     }
 
     // ═══════════════════════════════════════════════════════════
-    // PASSING: lane follow until car2 leaves the right LiDAR zone
+    // PASSING: lane follow until car2 leaves the scan-side LiDAR zone
     //
-    //   Phase 0: confirm car2 is visible on the right (just detected)
-    //   Phase 1: wait until right zone clears → robot has passed car2
+    //   Phase 0: confirm car2 is visible on scan side (just detected)
+    //   Phase 1: wait until scan side clears → robot has passed car2
     //
     //   100% LiDAR — no dead-reckoned distance.
     // ═══════════════════════════════════════════════════════════
     void doPassing() {
         laneSlow();
 
-        auto right = rObjs();
+        auto right = scanObjs();
         bool has_right = !right.empty();
 
         if (pass_phase_ == 0) {
@@ -305,7 +333,7 @@ private:
                 if (pass_count_ >= gcf_) {
                     pass_phase_ = 1;
                     pass_count_ = 0;
-                    RCLCPP_INFO(get_logger(), "PASSING: car2 confirmed on right");
+                    RCLCPP_INFO(get_logger(), "PASSING: car2 confirmed on %s", cw_ ? "right" : "left");
                 }
             } else {
                 pass_count_ = 0;
@@ -318,11 +346,11 @@ private:
                 return;
             }
         } else {
-            // Phase 1: wait for right zone to clear (car2 passed behind LiDAR)
+            // Phase 1: wait for scan side to clear (car2 passed behind LiDAR)
             if (!has_right) {
                 pass_count_++;
                 if (pass_count_ >= gcf_) {
-                    RCLCPP_INFO(get_logger(), "PASSING: right clear, car2 passed -> PULL_OUT");
+                    RCLCPP_INFO(get_logger(), "PASSING: scan side clear, car2 passed -> PULL_OUT");
                     pullout_count_ = 0;
                     goPause(ParkState::PULL_OUT);
                     return;
@@ -345,20 +373,19 @@ private:
     }
 
     // ═══════════════════════════════════════════════════════════
-    // PULL_OUT: reverse + steer → CW rotation into the gap
+    // PULL_OUT: reverse + steer into the gap
     //
-    //   pub(-speed, +steer) → CW yaw (proven on Yahboom).
-    //   Robot arcs backward into the gap.
+    //   CW:  pub(-speed, +steer) → arc right into gap on right
+    //   CCW: pub(-speed, -steer) → arc left into gap on left
     //
-    //   Stops when LiDAR detects something on either side (ld_ or rd_
-    //   < 0.35m) — that means the robot is between the two objects.
-    //   Minimum 1s before checking (let arc start).
+    //   Stops when LiDAR detects something on either side
+    //   — that means the robot is between the two objects.
     // ═══════════════════════════════════════════════════════════
     void doPullOut() {
         // First 0.3s: center servo
         if (dtS() < 0.3) { stp(); return; }
-        // Arc: reverse + CW (ts_ = turn_steer param)
-        pub(-as_, ts_);
+        // Arc: reverse + steer toward gap side
+        pub(-as_, cw_ ? ts_ : -ts_);
 
         // After 1.5s, check if BOTH sides detect objects = between the two cars
         if (dtS() >= 1.5 && rd_ < 0.80 && ld_ < 0.80) {
@@ -421,8 +448,10 @@ private:
             case 3: cw = 0.65; hw = 1.15; cvw = 0.9; break;
         }
         double c = std::max(0.3, static_cast<double>(cf_));
-        double s = kpc_ * cte_ * cw + kph_ * hd_ * hw + kff_ * cv_ * cvw;
-        return std::clamp(s * c, -ma_, ma_);
+        double s = kpc_ * cte_ * cw + kph_ * hd_ * hw + kff_ * cv_ * cvw + sb_;
+        // Confidence scales correction but preserves bias
+        s = (s - sb_) * c + sb_;
+        return std::clamp(s, -ma_, ma_);
     }
     void laneFull() {
         double sf = 1;
@@ -434,13 +463,14 @@ private:
     // ── Helpers ───────────────────────────────────────────────
     struct RObj { float d; float a; };
 
-    // Right-zone objects within scan range (for SCANNING/PASSING)
-    std::vector<RObj> rObjs() {
+    // Scan-side objects within scan range (CW: right zone=0, CCW: left zone=2)
+    std::vector<RObj> scanObjs() {
+        int target_zone = cw_ ? 0 : 2;
         std::vector<RObj> o;
         for (size_t i = 0; i < zd_.size() / 8; i++) {
             float d = zd_[i * 8], a = zd_[i * 8 + 1];
             int z = static_cast<int>(zd_[i * 8 + 2]);
-            if (z == 0 && d >= sdmn_ && d <= sdmx_)
+            if (z == target_zone && d >= sdmn_ && d <= sdmx_)
                 o.push_back({d, a});
         }
         return o;
@@ -510,7 +540,10 @@ private:
     double drive_dist_ = 0;
 
     // Params — lane following
-    double kpc_, kph_, kff_, ms_, kvc_, ma_;
+    double kpc_, kph_, kff_, ms_, kvc_, ma_, sb_;
+    double cw_sb_, ccw_sb_;  // per-direction steer bias
+    double cw_ts_, ccw_ts_;  // per-direction turn steer
+    bool cw_ = true;    // CW=scan right, CCW=scan left
     bool en_ = false;
     // Params — detection
     double mg_, sdmn_, sdmx_;
