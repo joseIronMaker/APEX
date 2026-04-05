@@ -52,6 +52,23 @@ Sistema de navegacion autonoma basado en ROS2 para el robot Yahboom ROSMASTER-A1
                             └─────────────┘
 ```
 
+## Sentido de Circulacion (CW / CCW)
+
+Los tres modos soportan **sentido horario** (CW, por defecto) y **antihorario** (CCW).
+El juez puede pedir cambiar de sentido en cualquier momento desde el Web UI (boton CW/CCW con confirmacion).
+
+| | CW (horario) | CCW (antihorario) |
+|---|---|---|
+| Carril | Derecho | Izquierdo |
+| Rebase | Por izquierda | Por derecha |
+| `steer_bias` | -0.04 | +0.08 |
+| Scan parking | Lado derecho (zona 70-150°) | Lado izquierdo (zona 210-290°) |
+| `turn_steer` (parking) | 0.765 | 0.825 |
+
+Al cambiar direccion, `steer_bias` y `turn_steer` se intercambian automaticamente. Valores tuneados por slider se preservan por direccion.
+
+---
+
 ## Tres Modos de Operacion
 
 ### 1. Conduccion con Obstaculos (Puerto 8084)
@@ -92,10 +109,11 @@ Web UI:   http://192.168.0.187:8084
 ```
 
 **Parametros clave:**
-- `kp_cte=1.7`, `kp_heading=0.35` — control de linea
+- `kp_cte=1.7`, `kp_heading=0.35`, `steer_bias=-0.04` — control de linea
 - `max_speed=0.25`, `min_speed=0.08` — velocidades
 - `slow_dist=1.0m`, `stop_dist=0.6m`, `clear_dist=0.65m` — umbrales de obstaculo
-- `lane_change_steer=0.4`, `lane_change_time=3.0s` — cambio de carril
+- `lane_change_steer=0.4`, `lane_change_time=3.25s` — cambio de carril
+- `clockwise=true` — sentido de circulacion (toggle desde Web UI)
 
 ---
 
@@ -112,17 +130,17 @@ Web UI:   http://192.168.0.187:8085
 
 ```
     ┌──────────┐
-    │ SCANNING │ ◄── Sigue linea, detecta gap en lado derecho
-    └────┬─────┘     (secuencial: CAR1 → GAP → CAR2)
+    │ SCANNING │ ◄── Sigue linea, detecta gap en lado de scan
+    └────┬─────┘     (CW=derecho, CCW=izquierdo)
          │ gap detectado
     ┌────▼─────┐
     │ PASSING  │ ◄── Sigue avanzando hasta que car2 sale del rango LiDAR
-    └────┬─────┘     (zona derecha se despeja, ~5s)
-         │ derecha libre
+    └────┬─────┘     (zona de scan se despeja)
+         │ scan side libre
     ┌────▼─────┐
-    │ PULL_OUT │ ◄── 0.3s servo recto → arco reversa CW (angular.z=0.75)
-    └────┬─────┘     Para cuando ambos lados < 0.80m o timeout 8s
-         │
+    │ PULL_OUT │ ◄── 0.3s servo recto → arco reversa hacia el gap
+    └────┬─────┘     CW: +steer (der), CCW: -steer (izq)
+         │           Para cuando ambos lados < 0.80m o timeout 8s
     ┌────▼─────┐
     │ DRIVE_IN │ ◄── 0.3s servo recto → reversa recta
     └────┬─────┘     Para cuando ambos lados < 0.30m (entre los objetos)
@@ -135,8 +153,10 @@ Web UI:   http://192.168.0.187:8085
 **Parametros clave:**
 - `scan_dist_max=0.40m` — rango de deteccion de objetos (cercano)
 - `approach_speed=0.10` — velocidad durante maniobra
-- `turn_steer=1.2` — servo durante arco (override a 0.75 en PULL_OUT)
+- `turn_steer=0.765` (CW), `ccw_turn_steer=0.825` (CCW) — arco en PULL_OUT
+- `steer_bias=-0.04` (CW), `ccw_steer_bias=0.08` (CCW)
 - `min_gap=0.15m` — gap minimo entre objetos
+- `clockwise=true` — sentido de circulacion (toggle desde Web UI)
 - Gap: 30cm ancho x 60cm profundo, Robot: 21cm x 30cm
 
 ---
@@ -184,13 +204,13 @@ Solo usa lane detection + control proporcional. Sin object detection.
 
 | Propiedad | Valor |
 |---|---|
-| Version | U-Net v3 con Attention Gates + Deep Supervision |
+| Version | U-Net v3: 3 Attention Gates + Deep Supervision |
 | Input | 128x128 grayscale (bird-eye + CLAHE) |
 | Output | 3 clases (fondo, linea izq, linea der) |
 | Parametros | 1.96M |
-| Loss | Dice + CrossEntropy |
-| Datos | 50,976 imagenes (6,372 base x 8 augmentaciones) |
-| Mean IoU | 0.804 |
+| Loss | Focal Tversky + CrossEntropy |
+| Datos | 104,364 imagenes (5,798 base x 18 augmentaciones, 3 datasets) |
+| Mean IoU | 0.856 (evaluado sobre 5,798 imgs originales) |
 | Inferencia | 0.6ms GPU (TensorRT FP16) |
 | FPS | ~480 teorico, limitado por camara a 10-15 fps |
 
@@ -345,13 +365,14 @@ APEX/
 ### Obstaculos (Puerto 8084)
 - Streams MJPEG: vista camara + lineas | vista LiDAR clusters
 - Distancias F/L/R en vivo (rojo < 0.4m, naranja < 0.8m, verde)
-- Botones START/STOP
-- Sliders: slow_dist, stop_dist, clear_dist, pass_offset, max_speed
+- Botones START/STOP + **toggle CW/CCW** (con confirmacion)
+- Sliders: slow_dist, stop_dist, clear_dist, lane_change_time, max_speed, steer_bias
 
 ### Parking (Puerto 8085)
 - Streams MJPEG: vista camara + lineas | vista LiDAR clusters
 - Estado de parking: SCANNING / PASSING / PULL_OUT / DRIVE_IN / PARKED
 - Distancias F/L/R en vivo
+- Botones START/STOP + **toggle CW/CCW** (con confirmacion)
 - Sliders: min_gap, approach_speed, turn_steer, scan_dist_max, max_speed
 
 ---
@@ -375,11 +396,37 @@ sshpass -p 'yahboom' scp MasterParking.cpp jetson@192.168.0.187:~/yahboomcar_ros
 ## Convencion de Steering Ackermann
 
 ```
-pub(-speed, +steer) → CW yaw   (reversa, gira derecha)  ✓ probado
-pub(+speed, -steer) → CW yaw   (adelante, gira derecha) ✓ probado
-pub(-speed, -steer) → SIN giro (limitacion hardware)
-pub(+speed, +steer) → CCW yaw  (adelante, gira izquierda)
+pub(-speed, +steer) → CW yaw   (reversa, gira derecha)   ✓ probado
+pub(-speed, -steer) → CCW yaw  (reversa, gira izquierda)  ✓ probado
+pub(+speed, +steer) → CCW yaw  (adelante, gira izquierda) ✓ probado
+pub(+speed, -steer) → CW yaw   (adelante, gira derecha)   ✓ probado
 ```
 
 LiDAR: 0°=atras, 90°=derecha, 180°=adelante, 270°=izquierda.
 FOV del detector: 70°-290° (zona trasera ciega).
+
+---
+
+## Resiliencia de Camara (competencia)
+
+La camara USB se desconecta periodicamente. Solucion documentada en `solucion_camara_usb.md`.
+
+### Recovery de 2 niveles (`camera_recovery.sh`)
+
+| Nivel | Condicion | Accion | Tiempo |
+|---|---|---|---|
+| Level 1 | Device `1-2.3.3` existe | unbind/bind USB | ~2s |
+| Level 2 | Device desaparecio del bus | Reset hub `1-2.3` + relaunch LiDAR + driver | ~7s |
+
+### Estrategia de parada segura
+
+```
+T=0.0s  Camara se cae
+T=0.5s  Inertial ON → robot sigue con ultimo rumbo (20 frames = 2s)
+T=2.0s  Watchdog lanza camera_recovery.sh
+T=2.5s  Inertial expira → STOP master (robot se detiene en carril)
+T=4-9s  Recovery completa (Level 1 o Level 2)
+T=9s    Frames llegan → re-enable master → robot reanuda
+```
+
+El robot **nunca se sale del carril** durante recovery. Se detiene en lugar de conducir a ciegas.

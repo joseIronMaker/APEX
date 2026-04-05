@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-APEX is a ROS2-based autonomous navigation system for the Yahboom ROSMASTER-A1 robot (Jetson Nano). It implements a two-stage perception pipeline: LiDAR-based object detection and camera-based lane detection.
+APEX is a ROS2-based autonomous navigation system for the Yahboom ROSMASTER-A1 robot (Jetson Orin Nano Super). It implements a two-stage perception pipeline: LiDAR-based object detection and U-Net DL camera-based lane detection. Supports CW/CCW driving direction (toggle from Web UI) for all modes.
 
 ## Build Commands
 
@@ -72,4 +72,4 @@ Camera → lane_detection (image_subscriber) → steering control
 
 ## Hardware Target
 
-Yahboom ROSMASTER-A1 with Jetson Nano. SSH access: `ssh jetson@<robot-ip>` (default password: `yahboom`).
+Yahboom ROSMASTER-A1 with Jetson Orin Nano Super. SSH: `ssh jetson@192.168.0.187` (password: `yahboom`).
