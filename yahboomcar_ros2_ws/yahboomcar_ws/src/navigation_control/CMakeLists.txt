@@ -22,7 +22,11 @@ add_executable(master_parking src/MasterParking.cpp)
 target_compile_features(master_parking PUBLIC cxx_std_17)
 ament_target_dependencies(master_parking rclcpp std_msgs geometry_msgs)
 
-install(TARGETS master master_obstacles master_parking
+add_executable(master_signals src/MasterSignals.cpp)
+target_compile_features(master_signals PUBLIC cxx_std_17)
+ament_target_dependencies(master_signals rclcpp std_msgs geometry_msgs)
+
+install(TARGETS master master_obstacles master_parking master_signals
   DESTINATION lib/${PROJECT_NAME})
 
 install(DIRECTORY launch/
@@ -33,6 +37,7 @@ install(PROGRAMS
   scripts/camera_watchdog.py
   scripts/obstacle_avoidance_server.py
   scripts/parking_server.py
+  scripts/signals_server.py
   DESTINATION share/${PROJECT_NAME}/scripts)
 
 ament_package()
