@@ -38,6 +38,8 @@ install(PROGRAMS
   scripts/obstacle_avoidance_server.py
   scripts/parking_server.py
   scripts/signals_server.py
+  scripts/direccionales_node.py
+  scripts/run_direccionales.sh
   DESTINATION share/${PROJECT_NAME}/scripts)
 
 ament_package()

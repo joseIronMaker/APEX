@@ -324,10 +324,13 @@ trtexec --onnx=unet_v3_lane.onnx --saveEngine=unet_v3_lane_fp16.engine --fp16
 APEX/
 ├── CLAUDE.md                          # Guia para Claude Code
 ├── README.md                          # Este archivo
-├── lanzar_obstaculos_dl.md            # Pipeline: obstaculos + DL
-├── lanzar_obstaculos.md               # Pipeline: obstaculos + clasico
-├── lanzar_parking.md                  # Pipeline: estacionamiento
-├── fix_camara.md                      # Troubleshooting camara USB
+├── PENDIENTES.md                      # Tareas TMR 2026
+├── reglamento.md                      # Reglas TMR
+├── lanzar_obstaculos_dl.md            # Pipeline P2/P3: obstaculos + DL
+├── lanzar_senales_dl.md               # Pipeline P1: señales + DL
+├── lanzar_parking.md                  # Pipeline P4: estacionamiento
+├── lanzar_entrenamiento_datos.md      # Recoleccion datos para retraining
+├── arduino/direccionales/             # Firmware Arduino Nano (LEDs)
 ├── estacionamiento2.png               # Diagrama de estacionamiento
 │
 ├── unet_training/                     # Entrenamiento U-Net
@@ -409,7 +412,7 @@ FOV del detector: 70°-290° (zona trasera ciega).
 
 ## Resiliencia de Camara (competencia)
 
-La camara USB se desconecta periodicamente. Solucion documentada en `solucion_camara_usb.md`.
+La camara USB se desconecta periodicamente. El `camera_watchdog.py` (proceso ROS, lanzado en cada pipeline) detecta la falta de heartbeat (`/lane_detection/confidence`) y reinicia el proceso de la camara. Para fallas mas profundas existen los Levels 1/2/3 manuales documentados en `lanzar_obstaculos_dl.md`.
 
 ### Recovery de 2 niveles (`camera_recovery.sh`)
 

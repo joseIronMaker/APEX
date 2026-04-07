@@ -32,6 +32,7 @@ def generate_launch_description():
         get_package_share_directory('lane_detection'), 'scripts')
     ctrl_pkg_dir = get_package_share_directory('navigation_control')
     camera_watchdog_script = os.path.join(ctrl_pkg_dir, 'scripts', 'camera_watchdog.py')
+    direccionales_script = os.path.join(ctrl_pkg_dir, 'scripts', 'direccionales_node.py')
     unet_script = os.path.join(dl_scripts_dir, 'unet_inference_node.py')
 
     return LaunchDescription([
@@ -101,6 +102,11 @@ def generate_launch_description():
                 'approach_time': 2.0,
                 'approach_speed': 0.15,
             }],
+            output='screen'),
+
+        # --- Direccionales (Arduino Nano + 4 LEDs via USB) ---
+        ExecuteProcess(
+            cmd=['python3', direccionales_script],
             output='screen'),
 
         # --- Watchdog ---

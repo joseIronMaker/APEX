@@ -15,15 +15,26 @@
 
 **Prioridad: ALTA** — Afecta P1, P2 y P3
 
-- [ ] Conectar LEDs al Jetson (GPIO o placa Yahboom)
-- [ ] Nodo ROS2 para control de LEDs (izquierda, derecha, intermitentes)
-- [ ] Activar direccional izquierda antes de salir del carril (rebase)
-- [ ] Activar direccional derecha al reincorporarse al carril
-- [ ] Activar intermitentes al detenerse ante señal de ALTO (recompensa -5s)
-- [ ] Integrar con obstacle_avoidance_server (P2/P3)
+- [x] Conectar 4 LEDs ámbar al Arduino Nano (D2..D5) y Arduino a USB del Jetson
+- [x] Firmware Arduino: protocolo UART 115200 (L/R/H/0), parpadeo no bloqueante 500ms
+- [x] Nodo ROS2 `direccionales_node.py`: subscribe `/direccionales/cmd` (UInt8 0/1/2/3), bridge a serial, auto-reconnect
+- [x] `MasterSignals`: HAZARD durante APPROACHING+WAITING (Prueba 1 stop sign / cruces) → recompensa -5s
+- [x] `MasterObstacles`: L/R según dirección CW/CCW al entrar PASSING/RETURNING (P2/P3)
+- [x] Integrado en los 3 launch files (signals_dl, obstacles classical, obstacles_dl)
+- [ ] Test en vivo: enviar `/direccionales/cmd` y verificar parpadeo de LEDs
+- [ ] Test en vivo P1: comprobar HAZARD al detenerse en stop sign
+- [ ] Test en vivo P2/P3: comprobar L durante rebase y R al regresar
 
 **Penalización por no tener:** -1 metro por cada cambio de carril sin señal en P2 y P3.
 **Recompensa por tener:** -5 segundos en P1 al detenerse en ALTO con intermitentes.
+
+### Topic protocol
+| Valor (UInt8) | Acción Arduino | Byte serial |
+|---------------|----------------|-------------|
+| 0 | OFF (todos apagados) | `0` |
+| 1 | LEFT (izq frente+trasero parpadeo) | `L` |
+| 2 | RIGHT (der frente+trasero parpadeo) | `R` |
+| 3 | HAZARD (los 4 parpadeo) | `H` |
 
 ---
 

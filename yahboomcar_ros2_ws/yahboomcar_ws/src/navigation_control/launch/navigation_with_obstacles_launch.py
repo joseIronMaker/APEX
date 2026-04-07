@@ -36,6 +36,7 @@ def generate_launch_description():
 
     obstacle_avoidance_script = os.path.join(ctrl_pkg_dir, 'scripts', 'obstacle_avoidance_server.py')
     camera_watchdog_script = os.path.join(ctrl_pkg_dir, 'scripts', 'camera_watchdog.py')
+    direccionales_script = os.path.join(ctrl_pkg_dir, 'scripts', 'direccionales_node.py')
 
     return LaunchDescription([
         DeclareLaunchArgument('web', default_value='true',
@@ -95,6 +96,11 @@ def generate_launch_description():
         ExecuteProcess(
             cmd=['python3', obstacle_avoidance_script],
             condition=IfCondition(enable_web_view),
+            output='screen'),
+
+        # --- Direccionales (Arduino Nano + 4 LEDs via USB) ---
+        ExecuteProcess(
+            cmd=['python3', direccionales_script],
             output='screen'),
 
         # --- Watchdog: auto-restart camera ---

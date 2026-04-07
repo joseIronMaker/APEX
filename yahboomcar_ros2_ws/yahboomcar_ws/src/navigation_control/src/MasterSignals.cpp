@@ -18,7 +18,10 @@
 //   /traffic/crosswalk          (Bool)     — crosswalk detected
 //
 // Publishes:
-//   /cmd_vel (Twist) — steering + velocity
+//   /cmd_vel (Twist)               — steering + velocity
+//   /direccionales/cmd (UInt8)     — turn signals: 0=OFF 1=L 2=R 3=HAZARD
+//                                    HAZARD on APPROACHING+WAITING for stop signs
+//                                    (reglamento: -5s reward for hazards at stop)
 //
 // States:
 //   DRIVING → STOPPING → WAITING → RESUMING → DRIVING
@@ -65,9 +68,17 @@ private:
     rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr stop_sign_sub_;
     rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr crosswalk_sub_;
 
-    // --- Publisher ---
+    // --- Publishers ---
     rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_pub_;
+    rclcpp::Publisher<std_msgs::msg::UInt8>::SharedPtr direccional_pub_;
     rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr param_cb_handle_;
+
+    // --- Direccionales (turn-signal) protocol ---
+    static constexpr uint8_t DIR_OFF    = 0;
+    static constexpr uint8_t DIR_LEFT   = 1;
+    static constexpr uint8_t DIR_RIGHT  = 2;
+    static constexpr uint8_t DIR_HAZARD = 3;
+    uint8_t last_direccional_ = DIR_OFF;
 
     // --- Lane detection state ---
     float cte_ = 0.0f;
@@ -171,6 +182,7 @@ public:
             });
 
         cmd_vel_pub_ = create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", 10);
+        direccional_pub_ = create_publisher<std_msgs::msg::UInt8>("/direccionales/cmd", 10);
 
         state_entry_time_ = std::chrono::steady_clock::now();
 
@@ -182,6 +194,7 @@ public:
     ~MasterSignals() {
         geometry_msgs::msg::Twist stop;
         cmd_vel_pub_->publish(stop);
+        publish_direccional(DIR_OFF);
         RCLCPP_INFO(get_logger(), "Shutting down — stop sent. Detections: STOP=%d CROSS=%d",
                     stop_sign_count_, crosswalk_count_);
     }
@@ -192,12 +205,35 @@ private:
         return std::chrono::duration<double>(now - state_entry_time_).count();
     }
 
+    // Publish direccional command (only when value changes)
+    void publish_direccional(uint8_t cmd) {
+        if (cmd == last_direccional_) return;
+        std_msgs::msg::UInt8 msg;
+        msg.data = cmd;
+        direccional_pub_->publish(msg);
+        last_direccional_ = cmd;
+    }
+
     void change_state(SignalState new_state) {
         RCLCPP_INFO(get_logger(), "State: %s -> %s (STOP=%d CROSS=%d)",
                     stateStr(signal_state_), stateStr(new_state),
                     stop_sign_count_, crosswalk_count_);
         signal_state_ = new_state;
         state_entry_time_ = std::chrono::steady_clock::now();
+
+        // Hazard ON during APPROACHING + WAITING (reglamento: -5s reward
+        // for activating intermittentes when stopping at stop sign).
+        // OFF for normal driving and resume.
+        switch (new_state) {
+            case SignalState::APPROACHING:
+            case SignalState::WAITING:
+                publish_direccional(DIR_HAZARD);
+                break;
+            case SignalState::DRIVING:
+            case SignalState::RESUMING:
+                publish_direccional(DIR_OFF);
+                break;
+        }
     }
 
     // ============================================================
@@ -393,7 +429,10 @@ private:
             }
             else if (n == "enabled") {
                 enabled_ = p.as_bool();
-                if (!enabled_) publish_stop();
+                if (!enabled_) {
+                    publish_stop();
+                    publish_direccional(DIR_OFF);
+                }
             }
             else if (n == "wait_time") wait_time_ = p.as_double();
             else if (n == "cooldown_time") cooldown_time_ = p.as_double();

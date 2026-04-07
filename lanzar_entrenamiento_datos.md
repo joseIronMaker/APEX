@@ -9,14 +9,14 @@ El control viene del pipeline normal (image_subscriber_dl + master_obstacles).
 ## Requisitos
 - Robot Yahboom con Jetson encendido
 - SSH: `jetson@192.168.0.187` (password: `yahboom`)
-- TensorRT engine: `~/lane_model/unet_v2_lane_fp16.engine`
+- TensorRT engine: `~/lane_model/unet_v3_lane_fp16.engine`
 
 ---
 
 ## Paso 1: Matar todo lo anterior
 ```bash
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "pkill -9 -f '[i]mage_subscriber' || true; pkill -9 -f '[a]uto_labeler' || true; pkill -9 -f '[o]bstacle_avoidance_server' || true; pkill -9 -f '[o]bject_detection' || true; pkill -9 -f '[m]aster_' || true; pkill -9 -f '[s]llidar' || true; pkill -9 -f '[a]scamera_node' || true; pkill -9 -f '[c]amera_app' || true; sleep 2; echo 'Todo limpio'"
+  "pkill -9 -f '[i]mage_subscriber' || true; pkill -9 -f '[a]uto_labeler' || true; pkill -9 -f '[o]bstacle_avoidance_server' || true; pkill -9 -f '[o]bject_detection' || true; pkill -9 -f '[m]aster_' || true; pkill -9 -f '[s]llidar' || true; pkill -9 -f '[a]scamera_node' || true; pkill -9 -f '[c]amera_app' || true; pkill -9 -f '[c]amera_watchdog' || true; pkill -9 -f '[r]un_direccionales' || true; pkill -9 -f '[d]ireccionales_node' || true; sleep 2; echo 'Todo limpio'"
 ```
 
 ## Paso 2: Lanzar camara
@@ -42,7 +42,7 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
 ```bash
 # U-Net lane detection (controla el robot)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run lane_detection image_subscriber_dl --ros-args -p engine_path:=/home/jetson/lane_model/unet_v2_lane_fp16.engine -p enable_web_view:=true -p headless:=true' > /tmp/dl_lane.log 2>&1 &"
+  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run lane_detection image_subscriber_dl --ros-args -p engine_path:=/home/jetson/lane_model/unet_v3_lane_fp16.engine -p enable_web_view:=true -p headless:=true' > /tmp/dl_lane.log 2>&1 &"
 
 # Object detection (LiDAR)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
@@ -50,7 +50,7 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
 
 # Master obstacles (control de velocidad + esquivar)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run navigation_control master_obstacles --ros-args -p kp_cte:=1.5 -p kp_heading:=0.35 -p kff:=0.0 -p max_speed:=0.25 -p min_speed:=0.08 -p enabled:=false' > /tmp/master.log 2>&1 &"
+  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run navigation_control master_obstacles --ros-args -p kp_cte:=1.7 -p kp_heading:=0.35 -p kff:=0.0 -p max_speed:=0.25 -p min_speed:=0.08 -p steer_bias:=-0.04 -p lane_change_time:=3.25 -p enabled:=false' > /tmp/master.log 2>&1 &"
 
 # Web UI (puerto 8084)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
@@ -59,6 +59,14 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
 # AUTO-LABELER (recolecta datos en paralelo, NO controla)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run lane_detection auto_labeler --ros-args -p processing_enabled:=true -p auto_label_enabled:=true -p auto_label_dir:=/home/jetson/lane_data -p enable_web_view:=false -p headless:=true' > /tmp/auto_labeler.log 2>&1 &"
+
+# Direccionales (Arduino Nano + 4 LEDs) — wrapper auto-restart
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
+  "setsid /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/navigation_control/share/navigation_control/scripts/run_direccionales.sh > /tmp/direccionales.log 2>&1 < /dev/null &"
+
+# Camera watchdog (auto-restart proceso si la camara deja de publicar)
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
+  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && python3 /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/navigation_control/share/navigation_control/scripts/camera_watchdog.py' > /tmp/cam_watchdog.log 2>&1 &"
 ```
 
 ## Paso 6: Verificar nodos (~8s)
@@ -104,7 +112,7 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
 ## Matar todo
 ```bash
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "pkill -9 -f '[i]mage_subscriber' || true; pkill -9 -f '[a]uto_labeler' || true; pkill -9 -f '[o]bstacle_avoidance_server' || true; pkill -9 -f '[o]bject_detection' || true; pkill -9 -f '[m]aster_' || true; sleep 2; echo 'Pipeline detenido'"
+  "pkill -9 -f '[i]mage_subscriber' || true; pkill -9 -f '[a]uto_labeler' || true; pkill -9 -f '[o]bstacle_avoidance_server' || true; pkill -9 -f '[o]bject_detection' || true; pkill -9 -f '[m]aster_' || true; pkill -9 -f '[c]amera_watchdog' || true; pkill -9 -f '[r]un_direccionales' || true; pkill -9 -f '[d]ireccionales_node' || true; sleep 2; echo 'Pipeline detenido'"
 ```
 
 ## Descargar datos al PC

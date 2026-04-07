@@ -9,7 +9,10 @@
 //   /obstacle_zones (Float32MultiArray)   — full cluster data (8 floats per cluster)
 //
 // Publishes:
-//   /cmd_vel (Twist) — steering + velocity
+//   /cmd_vel (Twist)            — steering + velocity
+//   /direccionales/cmd (UInt8)  — turn signals: 0=OFF 1=L 2=R 3=HAZARD
+//                                 (CW: L on PASSING, R on RETURNING; CCW: mirrored)
+//                                 reglamento: -1m per missing/incorrect signal in P2/P3
 //
 // State machine:
 //   LANE_DRIVING → SLOWING → STOPPED → PASSING → RETURNING → LANE_DRIVING
@@ -34,6 +37,12 @@
 #include <std_msgs/msg/float32_multi_array.hpp>
 #include <geometry_msgs/msg/twist.hpp>
 #include <geometry_msgs/msg/vector3.hpp>
+
+// Direccionales (turn-signal) protocol — matches direccionales_node.py
+static constexpr uint8_t DIR_OFF    = 0;
+static constexpr uint8_t DIR_LEFT   = 1;
+static constexpr uint8_t DIR_RIGHT  = 2;
+static constexpr uint8_t DIR_HAZARD = 3;
 
 enum class DriveState {
     LANE_DRIVING,
@@ -63,9 +72,11 @@ private:
     rclcpp::Subscription<geometry_msgs::msg::Vector3>::SharedPtr obstacle_summary_sub_;
     rclcpp::Subscription<std_msgs::msg::Float32MultiArray>::SharedPtr obstacle_zones_sub_;
 
-    // Publisher
+    // Publishers
     rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_pub_;
+    rclcpp::Publisher<std_msgs::msg::UInt8>::SharedPtr direccional_pub_;
     rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr param_cb_handle_;
+    uint8_t last_direccional_ = DIR_OFF;
 
     // State from lane detection
     float cte_ = 0.0f;
@@ -189,6 +200,7 @@ public:
             });
 
         cmd_vel_pub_ = this->create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", 10);
+        direccional_pub_ = this->create_publisher<std_msgs::msg::UInt8>("/direccionales/cmd", 10);
 
         state_entry_time_ = std::chrono::steady_clock::now();
 
@@ -205,6 +217,7 @@ public:
         stop.linear.x = 0.0;
         stop.angular.z = 0.0;
         cmd_vel_pub_->publish(stop);
+        publish_direccional(DIR_OFF);
         RCLCPP_INFO(get_logger(), "Shutting down — stop command sent");
     }
 
@@ -264,6 +277,7 @@ private:
                 enabled_ = p.as_bool();
                 if (!enabled_) {
                     publish_stop();
+                    publish_direccional(DIR_OFF);
                     change_state(DriveState::LANE_DRIVING);
                 }
             }
@@ -289,6 +303,21 @@ private:
         }
         RCLCPP_INFO(this->get_logger(), "STOPPED");
     }
+
+    // Publish direccional command (only when value changes — Arduino state is persistent)
+    void publish_direccional(uint8_t cmd) {
+        if (cmd == last_direccional_) return;
+        std_msgs::msg::UInt8 msg;
+        msg.data = cmd;
+        direccional_pub_->publish(msg);
+        last_direccional_ = cmd;
+    }
+
+    // Choose pass/return signal based on driving direction
+    // CW: drive right, pass on the LEFT  → PASSING=L  RETURNING=R
+    // CCW: drive left, pass on the RIGHT → PASSING=R  RETURNING=L
+    uint8_t pass_signal()   const { return clockwise_ ? DIR_LEFT  : DIR_RIGHT; }
+    uint8_t return_signal() const { return clockwise_ ? DIR_RIGHT : DIR_LEFT;  }
 
     // Check if the passing lane has oncoming traffic
     // CW: left lane (200-220°), CCW: right lane (140-160°)
@@ -334,6 +363,21 @@ private:
         }
         if (new_state == DriveState::LANE_DRIVING) {
             left_clear_count_ = 0;
+        }
+
+        // Direccionales: signal lane changes (reglamento P2/P3)
+        switch (new_state) {
+            case DriveState::PASSING:
+                publish_direccional(pass_signal());
+                break;
+            case DriveState::RETURNING:
+                publish_direccional(return_signal());
+                break;
+            case DriveState::LANE_DRIVING:
+            case DriveState::SLOWING:
+            case DriveState::STOPPED:
+                publish_direccional(DIR_OFF);
+                break;
         }
     }
 

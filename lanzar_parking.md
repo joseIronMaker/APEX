@@ -28,7 +28,7 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
 sleep 15 && sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "source /opt/ros/humble/setup.bash && timeout 10 ros2 topic hz /ascamera_hp60c/camera_publisher/rgb0/image 2>&1 | head -3"
 ```
-Debe mostrar `average rate: ~15-20`. Si no publica, ver troubleshooting de camara en `lanzar_obstaculos.md`.
+Debe mostrar `average rate: ~15-20`. Si no publica, ver troubleshooting de camara (Level 1/2/3) en `lanzar_obstaculos_dl.md`.
 
 ## Paso 4: Lanzar LiDAR
 ```bash
