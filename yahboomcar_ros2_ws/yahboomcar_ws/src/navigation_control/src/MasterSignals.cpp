@@ -100,20 +100,27 @@ private:
     double cw_steer_bias_;
     double ccw_steer_bias_;
     bool clockwise_;
+    bool motors_armed_;  // Safety: gate cmd_vel output. FSM still runs (lights work)
+                         // but robot doesn't move until armed.
 
     // --- Signal detection state ---
-    bool stop_sign_detected_ = false;
-    bool crosswalk_detected_ = false;
+    bool stop_sign_detected_ = false;     // latched: rising-edge for DRIVING
+    bool crosswalk_detected_ = false;     // latched: rising-edge for DRIVING
+    bool stop_sign_visible_ = false;      // current: live state for APPROACHING
+    bool crosswalk_visible_ = false;      // current: live state for APPROACHING
+    std::chrono::steady_clock::time_point last_visible_time_;
     SignalState signal_state_ = SignalState::DRIVING;
     std::chrono::steady_clock::time_point state_entry_time_;
     std::string current_trigger_;  // "STOP" or "CROSSWALK"
 
     // --- Signal params ---
-    double wait_time_;       // seconds to wait at signal (reglamento: 5s)
-    double cooldown_time_;   // seconds after resume before next detection
-    double resume_ramp_;     // seconds to ramp back to full speed
-    double approach_time_;   // seconds to crawl forward after detection
-    double approach_speed_;  // speed during approach (slow crawl)
+    double wait_time_;        // seconds to wait at signal (reglamento: 5s)
+    double cooldown_time_;    // seconds after resume before next detection
+    double resume_ramp_;      // seconds to ramp back to full speed
+    double approach_time_;    // MAX seconds to crawl forward (safety bound)
+    double approach_speed_;   // speed during approach (slow crawl)
+    double lost_sight_time_;  // seconds without seeing sign before forcing stop
+                              // (sign disappeared = passed it = stop NOW)
 
     // --- Counters (for scoring info) ---
     int stop_sign_count_ = 0;
@@ -133,13 +140,15 @@ public:
         declare_parameter("ccw_steer_bias", 0.08);
         declare_parameter("clockwise", true);
         declare_parameter("enabled", false);
+        declare_parameter("motors_armed", false);  // Safety default: motors OFF
 
         // Signal params
         declare_parameter("wait_time", 5.0);
         declare_parameter("cooldown_time", 5.0);
         declare_parameter("resume_ramp", 1.0);
-        declare_parameter("approach_time", 2.0);   // seconds crawling toward sign
+        declare_parameter("approach_time", 4.0);    // MAX seconds crawling (safety)
         declare_parameter("approach_speed", 0.15);  // m/s during approach
+        declare_parameter("lost_sight_time", 2.0);  // sec without sign = passed it
 
         load_params();
 
@@ -168,17 +177,28 @@ public:
                 confidence_ = msg->data;
             });
 
-        // --- Traffic detection subscriptions (latch: only set true, never clear) ---
+        // --- Traffic detection subscriptions ---
+        // Two flags per detection:
+        //   - _detected_  : LATCHED rising edge — DRIVING uses this to trigger APPROACHING
+        //   - _visible_   : CURRENT live state — APPROACHING uses this for lost-sight
         stop_sign_sub_ = create_subscription<std_msgs::msg::Bool>(
             "/traffic/stop_sign", 1,
             [this](const std_msgs::msg::Bool::SharedPtr msg) {
-                if (msg->data) stop_sign_detected_ = true;
+                stop_sign_visible_ = msg->data;
+                if (msg->data) {
+                    stop_sign_detected_ = true;
+                    last_visible_time_ = std::chrono::steady_clock::now();
+                }
             });
 
         crosswalk_sub_ = create_subscription<std_msgs::msg::Bool>(
             "/traffic/crosswalk", 1,
             [this](const std_msgs::msg::Bool::SharedPtr msg) {
-                if (msg->data) crosswalk_detected_ = true;
+                crosswalk_visible_ = msg->data;
+                if (msg->data) {
+                    crosswalk_detected_ = true;
+                    last_visible_time_ = std::chrono::steady_clock::now();
+                }
             });
 
         cmd_vel_pub_ = create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", 10);
@@ -187,8 +207,9 @@ public:
         state_entry_time_ = std::chrono::steady_clock::now();
 
         RCLCPP_INFO(get_logger(),
-            "MasterSignals (Prueba 1): speed=%.2f wait=%.1fs cooldown=%.1fs dir=%s",
-            max_speed_, wait_time_, cooldown_time_, clockwise_ ? "CW" : "CCW");
+            "MasterSignals (Prueba 1): speed=%.2f wait=%.1fs cooldown=%.1fs dir=%s motors=%s",
+            max_speed_, wait_time_, cooldown_time_, clockwise_ ? "CW" : "CCW",
+            motors_armed_ ? "ARMED" : "SAFE");
     }
 
     ~MasterSignals() {
@@ -220,6 +241,12 @@ private:
                     stop_sign_count_, crosswalk_count_);
         signal_state_ = new_state;
         state_entry_time_ = std::chrono::steady_clock::now();
+
+        // Reset lost-sight timer when entering APPROACHING — the detection
+        // that triggered us was just confirmed, so the sign IS visible NOW.
+        if (new_state == SignalState::APPROACHING) {
+            last_visible_time_ = std::chrono::steady_clock::now();
+        }
 
         // Hazard ON during APPROACHING + WAITING (reglamento: -5s reward
         // for activating intermittentes when stopping at stop sign).
@@ -270,16 +297,30 @@ private:
         }
 
         case SignalState::APPROACHING: {
-            // Crawl forward slowly to get closer to the sign
-            if (now_time < approach_time_) {
-                // Keep lane following but at approach_speed_
-                lane_follow_at(approach_speed_);
-            } else {
-                // Close enough — full stop
+            // Stop trigger 1: lost sight of the sign for >= lost_sight_time
+            // (sign disappeared from frame = passed it = stop NOW)
+            // Stop trigger 2: max approach_time exceeded (safety bound)
+            bool current_visible = (current_trigger_ == "STOP")
+                ? stop_sign_visible_
+                : crosswalk_visible_;
+            auto now_pt = std::chrono::steady_clock::now();
+            double since_last_seen = std::chrono::duration<double>(
+                now_pt - last_visible_time_).count();
+
+            bool lost_sight = (since_last_seen >= lost_sight_time_);
+            bool max_time   = (now_time >= approach_time_);
+
+            if (lost_sight || max_time) {
                 publish_stop();
-                RCLCPP_WARN(get_logger(), "Stopped at %s — waiting %.1fs",
-                            current_trigger_.c_str(), wait_time_);
+                RCLCPP_WARN(get_logger(),
+                    "Stopped at %s — waiting %.1fs (reason: %s, since_seen=%.1fs, t=%.1fs)",
+                    current_trigger_.c_str(), wait_time_,
+                    lost_sight ? "LOST_SIGHT" : "MAX_TIME",
+                    since_last_seen, now_time);
                 change_state(SignalState::WAITING);
+            } else {
+                // Sign still visible (or very recent) — keep crawling
+                lane_follow_at(approach_speed_);
             }
             break;
         }
@@ -341,6 +382,10 @@ private:
         // Apply speed scale (for ramp-up during RESUMING)
         speed *= speed_scale;
 
+        // Safety gate: if motors not armed, force zero output. FSM still runs
+        // (state transitions, direccionales, logs) — only the wheels stay quiet.
+        if (!motors_armed_) { speed = 0.0; steer = 0.0; }
+
         geometry_msgs::msg::Twist twist;
         twist.linear.x = speed;
         twist.angular.z = steer;
@@ -366,9 +411,13 @@ private:
         steer = (steer - steer_bias_) * conf_scale + steer_bias_;
         steer = std::clamp(steer, -max_angular_, max_angular_);
 
+        // Safety gate
+        double out_speed = motors_armed_ ? fixed_speed : 0.0;
+        double out_steer = motors_armed_ ? steer : 0.0;
+
         geometry_msgs::msg::Twist twist;
-        twist.linear.x = fixed_speed;
-        twist.angular.z = steer;
+        twist.linear.x = out_speed;
+        twist.angular.z = out_steer;
         cmd_vel_pub_->publish(twist);
     }
 
@@ -393,6 +442,7 @@ private:
         cw_steer_bias_ = steer_bias_;
         clockwise_ = get_parameter("clockwise").as_bool();
         enabled_ = get_parameter("enabled").as_bool();
+        motors_armed_ = get_parameter("motors_armed").as_bool();
 
         // Apply direction-specific bias
         if (!clockwise_) steer_bias_ = ccw_steer_bias_;
@@ -402,6 +452,7 @@ private:
         resume_ramp_ = get_parameter("resume_ramp").as_double();
         approach_time_ = get_parameter("approach_time").as_double();
         approach_speed_ = get_parameter("approach_speed").as_double();
+        lost_sight_time_ = get_parameter("lost_sight_time").as_double();
     }
 
     rcl_interfaces::msg::SetParametersResult on_param_change(
@@ -434,11 +485,18 @@ private:
                     publish_direccional(DIR_OFF);
                 }
             }
+            else if (n == "motors_armed") {
+                motors_armed_ = p.as_bool();
+                if (!motors_armed_) publish_stop();  // immediate stop on disarm
+                RCLCPP_WARN(get_logger(), "MOTORS %s",
+                            motors_armed_ ? "ARMED (robot will move)" : "SAFE (no movement)");
+            }
             else if (n == "wait_time") wait_time_ = p.as_double();
             else if (n == "cooldown_time") cooldown_time_ = p.as_double();
             else if (n == "resume_ramp") resume_ramp_ = p.as_double();
             else if (n == "approach_time") approach_time_ = p.as_double();
             else if (n == "approach_speed") approach_speed_ = p.as_double();
+            else if (n == "lost_sight_time") lost_sight_time_ = p.as_double();
             RCLCPP_INFO(get_logger(), "Param '%s' = %s", n.c_str(), p.value_to_string().c_str());
         }
         return result;

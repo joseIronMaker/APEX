@@ -59,7 +59,7 @@ def generate_launch_description():
             executable='traffic_detector',
             name='traffic_detector',
             parameters=[{
-                'processing_enabled': False,
+                'processing_enabled': True,  # auto-on so streams visible from page load
                 'enable_debug': True,
                 'process_every_n': 3,
                 'confirm_frames': 3,
@@ -68,7 +68,7 @@ def generate_launch_description():
                 'yolo_engine_path': os.path.expanduser('~/yolo_model/yolov8n_fp16.engine'),
                 'yolo_conf_thresh': 0.15,
                 'yolo_nms_thresh': 0.45,
-                'sign_min_area_pct': 1.2,
+                'sign_min_area_pct': 0.3,  # 4x mas sensible (era 1.2)
                 # Classical crosswalk
                 'white_thresh': 170,
                 'min_stripes': 3,
@@ -95,12 +95,14 @@ def generate_launch_description():
                 'steer_bias': -0.04,
                 'ccw_steer_bias': 0.08,
                 'clockwise': True,
-                'enabled': False,
+                'enabled': False,         # FSM off by default — user clicks START
+                'motors_armed': False,    # safety: motors disarmed by default
                 'wait_time': 5.0,
                 'cooldown_time': 5.0,
                 'resume_ramp': 1.0,
-                'approach_time': 2.0,
+                'approach_time': 4.0,     # MAX seconds in APPROACHING (safety bound)
                 'approach_speed': 0.15,
+                'lost_sight_time': 2.0,   # sec without sign in APPROACHING -> stop NOW
             }],
             output='screen'),
 

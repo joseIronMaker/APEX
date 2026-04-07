@@ -63,6 +63,13 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
 .dir-btn:hover { background: #388bfd; }
 .dir-btn.ccw { background: #6e40c9; border-color: #8b5cf6; }
 .dir-btn.ccw:hover { background: #8b5cf6; }
+.motors-btn { padding: 10px 20px; background: #6e7681; color: #fff; border: 2px solid #8b949e;
+              border-radius: 8px; font-size: 1em; cursor: pointer; font-weight: bold; }
+.motors-btn:hover { background: #8b949e; }
+.motors-btn.armed { background: #da3633; border-color: #f85149;
+                    animation: pulse-warn 1s infinite; }
+.motors-btn.armed:hover { background: #f85149; }
+@keyframes pulse-warn { 0%,100%{box-shadow:0 0 0 0 rgba(248,81,73,.7);} 50%{box-shadow:0 0 0 8px rgba(248,81,73,0);} }
 .nav-status { font-size: 1.1em; font-weight: bold; min-width: 110px; text-align: center; }
 .nav-status.stopped { color: #f85149; }
 .nav-status.running { color: #3fb950; }
@@ -121,7 +128,14 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   <div class="nav-status stopped" id="navStatus">STOPPED</div>
   <button class="stop-btn" onclick="navControl('stop')">STOP</button>
   <div style="border-left: 2px solid #30363d; height: 30px; margin: 0 4px;"></div>
+  <button class="motors-btn" id="motorsBtn" onclick="toggleMotors()" title="Gate cmd_vel: SAFE = robot quieto, ARMED = robot puede moverse">&#x1F512; MOTORS SAFE</button>
+  <div style="border-left: 2px solid #30363d; height: 30px; margin: 0 4px;"></div>
   <button class="dir-btn" id="dirBtn" onclick="toggleDirection()">CW &#x27F3;</button>
+</div>
+
+<div style="width:100%;max-width:960px;font-size:.78em;color:#8b949e;text-align:center;margin-bottom:8px;">
+  <strong>START</strong> activa el FSM (deteccion + luces). <strong>MOTORS</strong> es un toggle separado:
+  el robot solo se mueve si START + MOTORS estan ambos activos.
 </div>
 
 <div class="detect-bar">
@@ -200,14 +214,36 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   </div>
 
   <div class="param-group">
-    <label>YOLO Confidence <span class="val" id="v_yolo_conf_thresh">0.45</span></label>
+    <label>YOLO Confidence <span class="val" id="v_yolo_conf_thresh">0.15</span></label>
     <div class="slider-row">
-      <input type="range" id="yolo_conf_thresh" min="0.1" max="0.9" step="0.05" value="0.45"
+      <input type="range" id="yolo_conf_thresh" min="0.1" max="0.9" step="0.05" value="0.15"
              oninput="setParam('traffic',this,'yolo_conf_thresh')">
-      <input type="number" id="n_yolo_conf_thresh" min="0.1" max="0.9" step="0.01" value="0.45"
+      <input type="number" id="n_yolo_conf_thresh" min="0.1" max="0.9" step="0.01" value="0.15"
              onchange="syncParam('traffic','yolo_conf_thresh',this.value)">
     </div>
     <div class="hint">Umbral confianza YOLO para stop sign (bajar si no detecta)</div>
+  </div>
+
+  <div class="param-group">
+    <label>Sign Min Area % <span class="val" id="v_sign_min_area_pct">0.30</span></label>
+    <div class="slider-row">
+      <input type="range" id="sign_min_area_pct" min="0.1" max="3.0" step="0.05" value="0.30"
+             oninput="setParam('traffic',this,'sign_min_area_pct')">
+      <input type="number" id="n_sign_min_area_pct" min="0.1" max="3.0" step="0.01" value="0.30"
+             onchange="syncParam('traffic','sign_min_area_pct',this.value)">
+    </div>
+    <div class="hint">% minimo de area del bbox YOLO (bajar = detecta mas lejos / mas chico)</div>
+  </div>
+
+  <div class="param-group">
+    <label>Lost Sight Time (s) <span class="val" id="v_lost_sight_time">2.00</span></label>
+    <div class="slider-row">
+      <input type="range" id="lost_sight_time" min="0.5" max="4.0" step="0.1" value="2.00"
+             oninput="setParam('master',this,'lost_sight_time')">
+      <input type="number" id="n_lost_sight_time" min="0.5" max="4.0" step="0.1" value="2.00"
+             onchange="syncParam('master','lost_sight_time',this.value)">
+    </div>
+    <div class="hint">Sin ver la senal por X seg en APPROACHING -> stop YA (la pasaste)</div>
   </div>
 
   <div class="param-group">
@@ -247,6 +283,7 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
 <script>
 let debounce = {};
 let currentCW = true;
+let motorsArmed = false;
 
 function navControl(action) {
   let st = document.getElementById('navStatus');
@@ -261,6 +298,26 @@ function navControl(action) {
       let run = (action === 'start');
       st.textContent = run ? 'RUNNING' : 'STOPPED';
       st.className = 'nav-status ' + (run ? 'running' : 'stopped');
+    }
+  }).catch(() => {});
+}
+
+function toggleMotors() {
+  let nw = !motorsArmed;
+  let msg = nw
+    ? 'ARMAR MOTORES?\\n\\nEl robot podra moverse cuando el FSM corra.\\nAsegurate de que la pista este despejada.'
+    : 'Desarmar motores (SAFE)?';
+  if (!confirm(msg)) return;
+  fetch('/set_motors', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({armed: nw})
+  }).then(r => r.json()).then(d => {
+    if (d.ok) {
+      motorsArmed = nw;
+      let btn = document.getElementById('motorsBtn');
+      btn.textContent = nw ? '\\u26A1 MOTORS ARMED' : '\\uD83D\\uDD12 MOTORS SAFE';
+      btn.className = 'motors-btn ' + (nw ? 'armed' : '');
     }
   }).catch(() => {});
 }
@@ -367,6 +424,9 @@ class MJPEGHandler(BaseHTTPRequestHandler):
         if self.path == '/':
             self.send_response(200)
             self.send_header('Content-Type', 'text/html')
+            self.send_header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+            self.send_header('Pragma', 'no-cache')
+            self.send_header('Expires', '0')
             self.end_headers()
             self.wfile.write(HTML_PAGE.encode())
         elif self.path == '/stream_lane':
@@ -392,9 +452,14 @@ class MJPEGHandler(BaseHTTPRequestHandler):
 
         if self.path == '/nav_control':
             start = data.get('action') == 'start'
-            # Only toggle master (movement). Detection always runs.
+            # Only toggle FSM. Motors are gated separately by motors_armed.
             ok, _ = ros_node.set_node_param('/master_control', 'enabled', start)
             self._json({'ok': ok})
+
+        elif self.path == '/set_motors':
+            armed = bool(data.get('armed', False))
+            ok, _ = ros_node.set_node_param('/master_control', 'motors_armed', armed)
+            self._json({'ok': ok, 'armed': armed})
 
         elif self.path == '/set_param':
             target = data.get('target', 'master')

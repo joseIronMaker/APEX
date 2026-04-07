@@ -2,52 +2,73 @@
 """
 Camera watchdog — restarts the ascamera when it stops publishing.
 
-Uses /lane_detection/confidence as heartbeat proxy instead of subscribing
-to the raw image topic (which adds backpressure and can cause the freeze).
-If lane_detection publishes confidence, the camera is alive.
-Falls back to checking the raw topic only if lane_detection is not processing.
+Dual heartbeat strategy (resilient to lane_detection processing toggle):
+  1. /lane_detection/confidence — preferred, set by lane DL when processing
+  2. /ascamera_hp60c/.../image  — fallback, raw camera frames
+
+Either source updates last_frame_time. BEST_EFFORT QoS + depth=1 means
+no backpressure on the camera publisher: callback only updates a
+timestamp, no image processing. If both topics are silent for TIMEOUT
+seconds, the watchdog restarts ascamera_node (process-only, no USB reset).
+
+Grace period at startup gives the system time to come up.
 """
 
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
 from std_msgs.msg import Float32
+from sensor_msgs.msg import Image
 import subprocess
 import time
 import threading
 
 
-HEARTBEAT_TOPIC = '/lane_detection/confidence'
-TIMEOUT = 5.0       # seconds without heartbeat before restart
-COOLDOWN = 18.0     # seconds to wait after restart before monitoring
+CONFIDENCE_TOPIC = '/lane_detection/confidence'
+CAMERA_TOPIC     = '/ascamera_hp60c/camera_publisher/rgb0/image'
+TIMEOUT       = 5.0   # seconds without ANY heartbeat before restart
+GRACE_PERIOD  = 30.0  # seconds at startup before first check
+COOLDOWN      = 18.0  # seconds to wait after restart before monitoring
 USB_DEVICE = '/sys/bus/usb/devices/1-2.3.3/authorized'
 
 
 class CameraWatchdog(Node):
     def __init__(self):
         super().__init__('camera_watchdog')
+        self.start_time = time.monotonic()
         self.last_frame_time = time.monotonic()
         self.restarting = False
         self.restart_count = 0
 
-        # Subscribe to lightweight heartbeat — no backpressure on camera
+        # BEST_EFFORT + depth=1 = no backpressure on publishers.
+        # Both callbacks just update a timestamp (essentially free).
         qos = QoSProfile(
             reliability=ReliabilityPolicy.BEST_EFFORT,
             history=HistoryPolicy.KEEP_LAST,
             depth=1)
-        self.sub = self.create_subscription(
-            Float32, HEARTBEAT_TOPIC, self._heartbeat_cb, qos)
+
+        # Primary heartbeat: confidence from lane_detection (preferred)
+        self.sub_conf = self.create_subscription(
+            Float32, CONFIDENCE_TOPIC, self._heartbeat_cb, qos)
+
+        # Fallback heartbeat: raw camera frames (covers processing_enabled=false)
+        self.sub_cam = self.create_subscription(
+            Image, CAMERA_TOPIC, self._heartbeat_cb, qos)
 
         self.timer = self.create_timer(1.0, self._check)
         self.get_logger().info(
             f'Camera watchdog started — timeout={TIMEOUT}s, '
-            f'heartbeat={HEARTBEAT_TOPIC}')
+            f'grace={GRACE_PERIOD}s, dual heartbeat (confidence + raw camera)')
 
     def _heartbeat_cb(self, msg):
+        # Both subscribers funnel here — any frame from any source resets timer.
         self.last_frame_time = time.monotonic()
 
     def _check(self):
         if self.restarting:
+            return
+        # Grace period at startup so we don't kill camera before lane DL connects
+        if (time.monotonic() - self.start_time) < GRACE_PERIOD:
             return
         elapsed = time.monotonic() - self.last_frame_time
         if elapsed > TIMEOUT:
