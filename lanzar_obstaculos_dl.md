@@ -133,11 +133,12 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
 
 ## Paso 8: Activar desde web
 
-Abrir **`http://192.168.0.187:8084`** → **START**
+Abrir **`http://192.168.0.187:8084`**. Hay **dos controles separados** y se deben activar en orden:
 
-START hace dos cosas:
-1. Activa `processing_enabled=true` en lane_detection DL (empieza a procesar y publicar `control_ref`)
-2. Activa `enabled=true` en master_control (el robot empieza a moverse)
+1. **Slider `LANE OFF` → `LANE ON`** — activa `processing_enabled=true` en `line_detection` (la U-Net empieza a procesar y publicar `control_ref`).
+2. **Boton `START`** — activa `enabled=true` en `master_control` (el robot empieza a moverse).
+
+> **OJO**: si aprietas START sin haber activado el slider LANE ON, el master no recibe `control_ref` y el robot no se mueve. Siempre activar el slider primero.
 
 La pagina muestra:
 - Distancias FRONT / LEFT / RIGHT en vivo (rojo < 0.4m, naranja < 0.8m, verde > 0.8m)
