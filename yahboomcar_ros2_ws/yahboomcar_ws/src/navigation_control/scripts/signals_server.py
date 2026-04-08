@@ -172,11 +172,11 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   <h2>Parameters</h2>
 
   <div class="param-group">
-    <label>Max Speed (m/s) <span class="val" id="v_max_speed">0.20</span></label>
+    <label>Max Speed (m/s) <span class="val" id="v_max_speed">0.25</span></label>
     <div class="slider-row">
-      <input type="range" id="max_speed" min="0.05" max="0.4" step="0.01" value="0.20"
+      <input type="range" id="max_speed" min="0.05" max="0.4" step="0.01" value="0.25"
              oninput="setParam('master',this,'max_speed')">
-      <input type="number" id="n_max_speed" min="0.05" max="0.4" step="0.01" value="0.20"
+      <input type="number" id="n_max_speed" min="0.05" max="0.4" step="0.01" value="0.25"
              onchange="syncParam('master','max_speed',this.value)">
     </div>
   </div>

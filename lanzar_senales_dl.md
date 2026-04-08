@@ -114,7 +114,7 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
 
 # MasterSignals (lane following + approach + 5s stops + lost-sight detection)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run navigation_control master_signals --ros-args -p kp_cte:=1.7 -p kp_heading:=0.35 -p max_speed:=0.20 -p min_speed:=0.08 -p steer_bias:=-0.04 -p wait_time:=5.0 -p cooldown_time:=5.0 -p approach_time:=10.0 -p approach_speed:=0.15 -p lost_sight_time:=2.0 -p enabled:=false -p motors_armed:=false' > /tmp/master.log 2>&1 &"
+  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run navigation_control master_signals --ros-args -p kp_cte:=1.7 -p kp_heading:=0.35 -p max_speed:=0.25 -p min_speed:=0.08 -p steer_bias:=-0.04 -p wait_time:=5.0 -p cooldown_time:=5.0 -p approach_time:=10.0 -p approach_speed:=0.15 -p lost_sight_time:=2.0 -p enabled:=false -p motors_armed:=false' > /tmp/master.log 2>&1 &"
 
 # Direccionales (Arduino Nano + 4 LEDs) — wrapper auto-restart
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \

@@ -138,7 +138,7 @@ public:
         declare_parameter("kp_cte", 1.7);
         declare_parameter("kp_heading", 0.35);
         declare_parameter("kff", 0.0);
-        declare_parameter("max_speed", 0.20);
+        declare_parameter("max_speed", 0.25);
         declare_parameter("min_speed", 0.08);
         declare_parameter("kv_curve", 0.85);
         declare_parameter("max_angular", 1.0);
