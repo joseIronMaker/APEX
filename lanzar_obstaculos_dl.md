@@ -46,11 +46,7 @@ Repetir Paso 2.
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "pkill -9 -f '[a]scamera_node' || true; pkill -9 -f '[c]amera_app' || true; sleep 1; echo 'yahboom' | sudo -S sh -c 'echo 0 > /sys/bus/usb/devices/1-2.3.3/authorized' 2>/dev/null; sleep 2; echo 'yahboom' | sudo -S sh -c 'echo 0 > /sys/bus/usb/devices/1-2.3/authorized'; sleep 3; echo 'yahboom' | sudo -S sh -c 'echo 1 > /sys/bus/usb/devices/1-2.3/authorized'; sleep 5; lsusb | grep NOVATEK && echo 'Camara detectada'"
 ```
-> **OJO**: Level 2 resetea el hub USB completo, lo que mata tambien el LiDAR y el driver del chasis. Despues de repetir Paso 2, hay que relanzar LiDAR (Paso 4) y el driver del chasis:
-> ```bash
-> sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
->   "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 launch yahboomcar_ctrl yahboomcar_joy_launch.py' > /tmp/driver.log 2>&1 &"
-> ```
+> **OJO**: Level 2 resetea el hub USB completo, lo que mata tambien el LiDAR y el driver del chasis. Despues de repetir Paso 2, hay que relanzar LiDAR (Paso 4) y el driver del chasis (ver Paso 6b mas abajo).
 
 Repetir Paso 2, luego Paso 4, luego relanzar driver.
 
@@ -103,6 +99,32 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
 
 > **NOTA direccionales**: Auto-detecta el puerto (salta `/dev/myserial` y `/dev/rplidar`) y se relanza solo si el proceso muere. El Arduino esta en `1-2.4`, sub-arbol USB independiente del `1-2.3` (camara/lidar/chassis), asi que sobrevive a resets del watchdog. `MasterObstacles` publica automaticamente `/direccionales/cmd` (1=L al rebasar, 2=R al regresar).
 
+## Paso 6b: Verificar/lanzar driver del chasis
+
+El driver `Ackman_driver_A1` **NO arranca solo al boot**. Hay que lanzarlo manualmente cada sesion. Verificar primero si ya esta corriendo:
+
+```bash
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
+  "source /opt/ros/humble/setup.bash && timeout 4 ros2 topic hz /vel_raw 2>&1 | head -2"
+```
+Debe mostrar `average rate: ~10`. Si dice "does not appear to be published", lanzar el driver:
+
+```bash
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
+  "pkill -9 -f '[A]ckman'; sleep 2; nohup bash -c 'export ROBOT_TYPE=A1 RPLIDAR_TYPE=c1 CAMERA_TYPE=nuwa INIT_SERVO_S1=90 INIT_SERVO_S2=30 && source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && exec python3 -u /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/yahboomcar_bringup/lib/yahboomcar_bringup/Ackman_driver_A1' > /tmp/ackman.log 2>&1 &"
+```
+
+> **OJO**: NO usar `ros2 launch yahboomcar_ctrl yahboomcar_joy_launch.py` desde SSH — `~/.bashrc` no se carga en SSH non-interactive y faltan los env vars `INIT_SERVO_S1`/`INIT_SERVO_S2`, lo que mata `yahboom_joy_A1`. Tampoco exportar `ROS_DOMAIN_ID=62` (los demas nodos del pipeline corren en domain 0 sin `~/.bashrc`, asi quedaria aislado).
+
+> **NOTA**: `joy_node` y `yahboom_joy_A1` solo sirven para teleop con joystick fisico — no son necesarios para pipelines autonomos.
+
+Verificar que publica:
+```bash
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
+  "source /opt/ros/humble/setup.bash && timeout 4 ros2 topic echo /vel_raw --once && ros2 topic echo /voltage --once"
+```
+`/voltage` debe mostrar ~11.5 V (LiPo 3S full ~12.6, low ~9.0).
+
 ## Paso 7: Verificar nodos (~8s)
 ```bash
 sleep 8 && sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
@@ -120,16 +142,7 @@ Y `control_ref` debe mostrar valores (CTE, heading, curvature).
 > **NOTA**: `processing_enabled=false` por defecto. Se activa al dar **START** desde el web UI.
 
 ### Verificar driver del chasis
-Si el robot no se mueve despues de START, verificar que el driver del chasis responde:
-```bash
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "source /opt/ros/humble/setup.bash && ros2 topic echo /vel_raw --once"
-```
-Si `y=0.0` (sin voltaje bateria): driver trabado. Reiniciar:
-```bash
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "killall Ackman_driver joy_ctrl joy_node 2>/dev/null; sleep 3; nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 launch yahboomcar_ctrl yahboomcar_joy_launch.py' > /tmp/driver.log 2>&1 &"
-```
+Ya esta cubierto en **Paso 6b**. Si el robot no se mueve despues de START, repetir Paso 6b para verificar/relanzar el driver.
 
 ## Paso 8: Activar desde web
 
@@ -179,13 +192,16 @@ SIEMPRE relanzar tambien lane detection DL — `line_detection` pierde la suscri
 ### El robot no se mueve con START
 ```bash
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "source /opt/ros/humble/setup.bash && ros2 topic echo /vel_raw --once"
+  "source /opt/ros/humble/setup.bash && timeout 4 ros2 topic hz /vel_raw 2>&1 | head -2"
 ```
-Si `x=0.0`: driver del chasis trabado. Reiniciar:
+Si `does not appear to be published`: driver no esta corriendo o esta trabado → relanzar con el comando del **Paso 6b**.
+
+**Antes de asumir que el chasis esta muerto**, verificar que el MCU responde a nivel serial:
 ```bash
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "pkill -9 -f '[A]ckman_driver' || true; pkill -9 -f '[j]oy_ctrl' || true; pkill -9 -f '[j]oy_node' || true; sleep 3; nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 launch yahboomcar_ctrl yahboomcar_joy_launch.py' > /tmp/driver.log 2>&1 &"
+  "pkill -9 -f '[A]ckman'; sleep 2; python3 -c \"import serial,time; s=serial.Serial('/dev/myserial',115200,timeout=2); time.sleep(0.5); d=s.read(200); print('bytes:',len(d),'hex:',d.hex()[:80]); s.close()\""
 ```
+Si recibe ~100-200 bytes con header `fffb...` → MCU vivo, problema en el driver (relanzar con Paso 6b). Si recibe 0 bytes → power-cycle el switch del robot.
 
 ### No hay control_ref despues de START
 Verificar que la camara publica (Paso 3). Verificar log del DL:

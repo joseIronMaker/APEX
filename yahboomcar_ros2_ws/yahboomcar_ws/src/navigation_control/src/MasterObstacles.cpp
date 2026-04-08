@@ -259,7 +259,17 @@ private:
             else if (name == "min_speed") min_speed_ = p.as_double();
             else if (name == "kv_curve") kv_curve_ = p.as_double();
             else if (name == "max_angular") max_angular_ = p.as_double();
-            else if (name == "steer_bias") steer_bias_ = p.as_double();
+            else if (name == "steer_bias") {
+                steer_bias_ = p.as_double();
+                // Keep per-direction storage in sync so pass-lane logic uses the latest value
+                if (clockwise_) cw_steer_bias_ = steer_bias_;
+                else            ccw_steer_bias_ = steer_bias_;
+            }
+            else if (name == "ccw_steer_bias") {
+                ccw_steer_bias_ = p.as_double();
+                // If currently CCW, also update active steer_bias_
+                if (!clockwise_) steer_bias_ = ccw_steer_bias_;
+            }
             else if (name == "clockwise") {
                 bool new_cw = p.as_bool();
                 if (new_cw != clockwise_) {
@@ -338,6 +348,19 @@ private:
     // Distance to return side (CW: right, CCW: left)
     float return_side_dist() const { return clockwise_ ? right_dist_ : left_dist_; }
 
+    // Steer bias depends on which lane we're in:
+    //  - Home lane (default): current direction's bias (steer_bias_)
+    //  - Pass lane (PASSING after open-loop complete): opposite-direction bias.
+    // Reason: in the pass lane the robot is on the mirror side of the road,
+    // so the lane-detection / motor-drift correction inverts.
+    double active_steer_bias() const {
+        bool in_pass_lane = (drive_state_ == DriveState::PASSING && lc_complete_);
+        if (in_pass_lane) {
+            return clockwise_ ? ccw_steer_bias_ : cw_steer_bias_;
+        }
+        return steer_bias_;
+    }
+
     double seconds_in_state() const {
         auto now = std::chrono::steady_clock::now();
         return std::chrono::duration<double>(now - state_entry_time_).count();
@@ -345,10 +368,16 @@ private:
 
     void change_state(DriveState new_state) {
         if (new_state == drive_state_) return;
+        DriveState old_state = drive_state_;
         RCLCPP_INFO(this->get_logger(), "STATE: %s -> %s",
-                    stateToStr(drive_state_), stateToStr(new_state));
+                    stateToStr(old_state), stateToStr(new_state));
         drive_state_ = new_state;
         state_entry_time_ = std::chrono::steady_clock::now();
+
+        // Returning to home lane — bias reverts to steer_bias_ (logged for clarity)
+        if (new_state == DriveState::LANE_DRIVING && old_state == DriveState::RETURNING) {
+            RCLCPP_INFO(this->get_logger(), "Back in home lane — bias=%.3f", steer_bias_);
+        }
 
         if (new_state == DriveState::PASSING) {
             tracked_angle_ = nearest_front_angle_;
@@ -594,7 +623,9 @@ private:
             if (seg >= lane_change_time_) {
                 lc_complete_ = true;
                 post_lc_start_ = std::chrono::steady_clock::now();
-                RCLCPP_INFO(this->get_logger(), "PASSING: lane change complete");
+                RCLCPP_INFO(this->get_logger(),
+                    "PASSING: lane change complete — bias %.3f -> %.3f (pass lane)",
+                    steer_bias_, active_steer_bias());
             }
             log_control(t, twist.angular.z, twist.linear.x);
             return;
@@ -641,14 +672,16 @@ private:
             }
         }
 
+        double bias = active_steer_bias();
+
         double steer = kp_cte_ * cte_ * cte_w
                      + kp_heading_ * heading_ * head_w
                      + kff_ * curvature_ * curv_w
-                     + steer_bias_;
+                     + bias;
 
         // Confidence scaling (bias excluded — always active)
         float conf_scale = std::max(0.3f, confidence_);
-        steer = (steer - steer_bias_) * conf_scale + steer_bias_;
+        steer = (steer - bias) * conf_scale + bias;
 
         steer = std::clamp(steer, -max_angular_, max_angular_);
 

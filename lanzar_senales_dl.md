@@ -133,6 +133,20 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
 
 > **Direccionales para recompensa -5s**: `MasterSignals` publica automaticamente HAZARD (los 4 LEDs parpadean) en `/direccionales/cmd` cuando se detiene en una stop sign o cruce peatonal. El wrapper auto-detecta el puerto del Arduino (salta `myserial` y `rplidar`) y se relanza solo si el proceso muere.
 
+## Paso 4b: Verificar/lanzar driver del chasis
+
+El driver `Ackman_driver_A1` **NO arranca solo al boot**. Hay que lanzarlo manualmente. Verificar primero si ya esta corriendo:
+```bash
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
+  "source /opt/ros/humble/setup.bash && timeout 4 ros2 topic hz /vel_raw 2>&1 | head -2"
+```
+Debe mostrar `average rate: ~10`. Si dice "does not appear to be published", lanzar:
+```bash
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
+  "pkill -9 -f '[A]ckman'; sleep 2; nohup bash -c 'export ROBOT_TYPE=A1 RPLIDAR_TYPE=c1 CAMERA_TYPE=nuwa INIT_SERVO_S1=90 INIT_SERVO_S2=30 && source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && exec python3 -u /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/yahboomcar_bringup/lib/yahboomcar_bringup/Ackman_driver_A1' > /tmp/ackman.log 2>&1 &"
+```
+> **OJO**: NO usar `ros2 launch yahboomcar_ctrl yahboomcar_joy_launch.py` desde SSH (env vars de `~/.bashrc` no se cargan, mata `yahboom_joy_A1`). NO exportar `ROS_DOMAIN_ID=62` (los demas nodos del pipeline corren en domain 0). Detalles en `lanzar_obstaculos_dl.md` Paso 6b.
+
 ## Paso 5: Verificar nodos (~8s)
 ```bash
 sleep 8 && sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
