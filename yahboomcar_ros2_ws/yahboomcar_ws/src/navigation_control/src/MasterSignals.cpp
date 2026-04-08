@@ -108,7 +108,13 @@ private:
     bool crosswalk_detected_ = false;     // latched: rising-edge for DRIVING
     bool stop_sign_visible_ = false;      // current: live state for APPROACHING
     bool crosswalk_visible_ = false;      // current: live state for APPROACHING
-    std::chrono::steady_clock::time_point last_visible_time_;
+    // Per-trigger last-visible timestamps. MUST be separate: when approaching a
+    // stop sign that has a crosswalk right next to it, the crosswalk stays visible
+    // longer (lower in frame), so a shared timer would never expire for the stop
+    // sign and lost_sight would never trigger — forcing max_time to cut instead,
+    // which brakes the robot ~60 cm before the real stop line.
+    std::chrono::steady_clock::time_point stop_last_visible_;
+    std::chrono::steady_clock::time_point crosswalk_last_visible_;
     SignalState signal_state_ = SignalState::DRIVING;
     std::chrono::steady_clock::time_point state_entry_time_;
     std::string current_trigger_;  // "STOP" or "CROSSWALK"
@@ -146,7 +152,9 @@ public:
         declare_parameter("wait_time", 5.0);
         declare_parameter("cooldown_time", 5.0);
         declare_parameter("resume_ramp", 1.0);
-        declare_parameter("approach_time", 4.0);    // MAX seconds crawling (safety)
+        declare_parameter("approach_time", 10.0);   // MAX seconds crawling (safety
+                                                    // upper bound only — nominal
+                                                    // stop is lost_sight_time)
         declare_parameter("approach_speed", 0.15);  // m/s during approach
         declare_parameter("lost_sight_time", 2.0);  // sec without sign = passed it
 
@@ -187,7 +195,7 @@ public:
                 stop_sign_visible_ = msg->data;
                 if (msg->data) {
                     stop_sign_detected_ = true;
-                    last_visible_time_ = std::chrono::steady_clock::now();
+                    stop_last_visible_ = std::chrono::steady_clock::now();
                 }
             });
 
@@ -197,7 +205,7 @@ public:
                 crosswalk_visible_ = msg->data;
                 if (msg->data) {
                     crosswalk_detected_ = true;
-                    last_visible_time_ = std::chrono::steady_clock::now();
+                    crosswalk_last_visible_ = std::chrono::steady_clock::now();
                 }
             });
 
@@ -245,7 +253,9 @@ private:
         // Reset lost-sight timer when entering APPROACHING — the detection
         // that triggered us was just confirmed, so the sign IS visible NOW.
         if (new_state == SignalState::APPROACHING) {
-            last_visible_time_ = std::chrono::steady_clock::now();
+            auto now_pt = std::chrono::steady_clock::now();
+            if (current_trigger_ == "STOP") stop_last_visible_ = now_pt;
+            else crosswalk_last_visible_ = now_pt;
         }
 
         // Hazard ON during APPROACHING + WAITING (reglamento: -5s reward
@@ -297,15 +307,18 @@ private:
         }
 
         case SignalState::APPROACHING: {
-            // Stop trigger 1: lost sight of the sign for >= lost_sight_time
-            // (sign disappeared from frame = passed it = stop NOW)
-            // Stop trigger 2: max approach_time exceeded (safety bound)
-            bool current_visible = (current_trigger_ == "STOP")
-                ? stop_sign_visible_
-                : crosswalk_visible_;
+            // Stop trigger 1: lost sight of the SPECIFIC sign we are tracking for
+            //   >= lost_sight_time (sign disappeared from frame = passed it).
+            //   Use the per-trigger timer so a neighboring crosswalk doesn't keep
+            //   the stop sign's timer alive (or vice versa).
+            // Stop trigger 2: max approach_time exceeded (safety bound only — the
+            //   nominal stop condition is lost_sight).
             auto now_pt = std::chrono::steady_clock::now();
+            auto last_seen = (current_trigger_ == "STOP")
+                ? stop_last_visible_
+                : crosswalk_last_visible_;
             double since_last_seen = std::chrono::duration<double>(
-                now_pt - last_visible_time_).count();
+                now_pt - last_seen).count();
 
             bool lost_sight = (since_last_seen >= lost_sight_time_);
             bool max_time   = (now_time >= approach_time_);

@@ -35,11 +35,13 @@ install(DIRECTORY launch/
 install(PROGRAMS
   scripts/control_tuning_server.py
   scripts/camera_watchdog.py
+  scripts/ackman_watchdog.py
   scripts/obstacle_avoidance_server.py
   scripts/parking_server.py
   scripts/signals_server.py
   scripts/direccionales_node.py
   scripts/run_direccionales.sh
+  scripts/run_ackman.sh
   DESTINATION share/${PROJECT_NAME}/scripts)
 
 ament_package()

@@ -1,0 +1,30 @@
+# APEX udev rules — CH340 devices (Yahboom chassis vs Arduino Nano direccionales)
+# -----------------------------------------------------------------------------
+# Both chassis MCU and direccionales Arduino are CH340 (1a86:7523), so we must
+# disambiguate by USB devpath on the Jetson Orin Nano USB tree:
+#   1-2.3.*  = Yahboom chassis MCU (same hub as camera/LiDAR)
+#   1-2.4    = Arduino Nano for turn signals (separate sub-tree)
+# The chassis usually enumerates as 1-2.3.1 but we match 2.3.? as a safety net
+# in case the hub shuffles ports after re-enumeration.
+#
+# Deploy on a new Jetson:
+#   sudo cp deploy/udev/serial.rules /etc/udev/rules.d/serial.rules
+#   sudo udevadm control --reload-rules && sudo udevadm trigger
+# Verify:
+#   ls -la /dev/myserial /dev/arduino_nano /dev/rplidar
+#   python3 -c "from Rosmaster_Lib.Rosmaster_Lib import Rosmaster; import time; \
+#     bot=Rosmaster(com='/dev/myserial'); bot.create_receive_threading(); \
+#     time.sleep(0.6); print(bot.get_version(), bot.get_battery_voltage())"
+# Expected: "3.6 10.5" (or similar >0). If "-1 0.0", symlink is wrong.
+
+# Yahboom ROSMASTER-A1 chassis MCU (CH340 in 1-2.3 sub-tree)
+KERNEL=="ttyUSB*", ATTRS{devpath}=="2.3.1", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", MODE:="0777", SYMLINK+="myserial"
+KERNEL=="ttyUSB*", ATTRS{devpath}=="2.3.2", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", MODE:="0777", SYMLINK+="myserial"
+KERNEL=="ttyUSB*", ATTRS{devpath}=="2.3.3", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", MODE:="0777", SYMLINK+="myserial"
+KERNEL=="ttyUSB*", ATTRS{devpath}=="2.3.4", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", MODE:="0777", SYMLINK+="myserial"
+
+# Arduino Nano direccionales (CH340 at 1-2.4, separate from chassis hub)
+KERNEL=="ttyUSB*", ATTRS{devpath}=="2.4", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", MODE:="0777", SYMLINK+="arduino_nano"
+
+# Legacy: speech module (CH341, different product id)
+KERNEL=="ttyUSB*", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7522", MODE:="0777", SYMLINK+="myspeech"

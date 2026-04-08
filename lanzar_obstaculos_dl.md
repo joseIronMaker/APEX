@@ -99,29 +99,30 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
 
 > **NOTA direccionales**: Auto-detecta el puerto (salta `/dev/myserial` y `/dev/rplidar`) y se relanza solo si el proceso muere. El Arduino esta en `1-2.4`, sub-arbol USB independiente del `1-2.3` (camara/lidar/chassis), asi que sobrevive a resets del watchdog. `MasterObstacles` publica automaticamente `/direccionales/cmd` (1=L al rebasar, 2=R al regresar).
 
-## Paso 6b: Verificar/lanzar driver del chasis
+## Paso 6b: Lanzar driver del chasis con auto-restart
 
-El driver `Ackman_driver_A1` **NO arranca solo al boot**. Hay que lanzarlo manualmente cada sesion. Verificar primero si ya esta corriendo:
-
-```bash
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "source /opt/ros/humble/setup.bash && timeout 4 ros2 topic hz /vel_raw 2>&1 | head -2"
-```
-Debe mostrar `average rate: ~10`. Si dice "does not appear to be published", lanzar el driver:
+El driver `Ackman_driver_A1` **NO arranca solo al boot** y a veces se queda mudo (MCU lockup, DDS stall, etc.). Lanzar el wrapper (auto-restart) + watchdog (detecta mudez y reinicia):
 
 ```bash
+# Wrapper: relanza Ackman_driver_A1 si sale (crash o kill)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "pkill -9 -f '[A]ckman'; sleep 2; nohup bash -c 'export ROBOT_TYPE=A1 RPLIDAR_TYPE=c1 CAMERA_TYPE=nuwa INIT_SERVO_S1=90 INIT_SERVO_S2=30 && source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && exec python3 -u /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/yahboomcar_bringup/lib/yahboomcar_bringup/Ackman_driver_A1' > /tmp/ackman.log 2>&1 &"
+  "pkill -9 -f '[r]un_ackman' || true; pkill -9 -f '[A]ckman_driver_A1' || true; sleep 2; setsid /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/navigation_control/share/navigation_control/scripts/run_ackman.sh > /tmp/ackman.log 2>&1 < /dev/null &"
+
+# Watchdog: vigila /vel_raw, mata el driver si no publica (el wrapper relanza)
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
+  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && python3 /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/navigation_control/share/navigation_control/scripts/ackman_watchdog.py' > /tmp/ackman_watchdog.log 2>&1 &"
 ```
 
 > **OJO**: NO usar `ros2 launch yahboomcar_ctrl yahboomcar_joy_launch.py` desde SSH — `~/.bashrc` no se carga en SSH non-interactive y faltan los env vars `INIT_SERVO_S1`/`INIT_SERVO_S2`, lo que mata `yahboom_joy_A1`. Tampoco exportar `ROS_DOMAIN_ID=62` (los demas nodos del pipeline corren en domain 0 sin `~/.bashrc`, asi quedaria aislado).
 
 > **NOTA**: `joy_node` y `yahboom_joy_A1` solo sirven para teleop con joystick fisico — no son necesarios para pipelines autonomos.
 
-Verificar que publica:
+> **Auto-recovery**: `run_ackman.sh` (setsid) es el padre. Cuando el driver muere o el watchdog lo mata, el wrapper lo relanza a los 2s. El watchdog tiene grace 15s al arrancar y cooldown 12s despues de cada kill. Si el MCU queda fisicamente bloqueado (raro), apagar/encender el robot manualmente.
+
+Verificar que publica (debe mostrar ~10 Hz):
 ```bash
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "source /opt/ros/humble/setup.bash && timeout 4 ros2 topic echo /vel_raw --once && ros2 topic echo /voltage --once"
+sleep 6 && sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
+  "source /opt/ros/humble/setup.bash && timeout 4 ros2 topic hz /vel_raw 2>&1 | head -2 && echo && timeout 3 ros2 topic echo /voltage --once 2>&1"
 ```
 `/voltage` debe mostrar ~11.5 V (LiPo 3S full ~12.6, low ~9.0).
 

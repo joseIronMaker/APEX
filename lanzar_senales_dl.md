@@ -86,7 +86,7 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
 ## Paso 1: Matar todo lo anterior
 ```bash
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "pkill -9 -f '[n]avigation_with' || true; pkill -9 -f '[n]avigation_without' || true; pkill -9 -f '[i]mage_subscriber' || true; pkill -9 -f '[w]eb_video_server' || true; pkill -9 -f '[c]ontrol_tuning_server' || true; pkill -9 -f '[o]bstacle_avoidance_server' || true; pkill -9 -f '[s]ignals_server' || true; pkill -9 -f '[o]bject_detection' || true; pkill -9 -f '[m]aster_' || true; pkill -9 -f '[t]raffic_detector' || true; pkill -9 -f '[s]llidar' || true; pkill -9 -f '[a]scamera_node' || true; pkill -9 -f '[c]amera_app' || true; pkill -9 -f '[c]amera_watchdog' || true; pkill -9 -f '[r]un_direccionales' || true; pkill -9 -f '[d]ireccionales_node' || true; sleep 2; rm -f /dev/shm/fastrtps_* /dev/shm/sem.fastrtps_* 2>/dev/null; echo 'Todo limpio'"
+  "pkill -9 -f '[n]avigation_with' || true; pkill -9 -f '[n]avigation_without' || true; pkill -9 -f '[i]mage_subscriber' || true; pkill -9 -f '[w]eb_video_server' || true; pkill -9 -f '[c]ontrol_tuning_server' || true; pkill -9 -f '[o]bstacle_avoidance_server' || true; pkill -9 -f '[s]ignals_server' || true; pkill -9 -f '[o]bject_detection' || true; pkill -9 -f '[m]aster_' || true; pkill -9 -f '[t]raffic_detector' || true; pkill -9 -f '[s]llidar' || true; pkill -9 -f '[a]scamera_node' || true; pkill -9 -f '[c]amera_app' || true; pkill -9 -f '[c]amera_watchdog' || true; pkill -9 -f '[a]ckman_watchdog' || true; pkill -9 -f '[r]un_ackman' || true; pkill -9 -f '[A]ckman_driver_A1' || true; pkill -9 -f '[r]un_direccionales' || true; pkill -9 -f '[d]ireccionales_node' || true; sleep 2; rm -f /dev/shm/fastrtps_* /dev/shm/sem.fastrtps_* 2>/dev/null; echo 'Todo limpio'"
 ```
 
 ## Paso 2: Lanzar camara
@@ -114,7 +114,7 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
 
 # MasterSignals (lane following + approach + 5s stops + lost-sight detection)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run navigation_control master_signals --ros-args -p kp_cte:=1.7 -p kp_heading:=0.35 -p max_speed:=0.20 -p min_speed:=0.08 -p steer_bias:=-0.04 -p wait_time:=5.0 -p cooldown_time:=5.0 -p approach_time:=4.0 -p approach_speed:=0.15 -p lost_sight_time:=2.0 -p enabled:=false -p motors_armed:=false' > /tmp/master.log 2>&1 &"
+  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run navigation_control master_signals --ros-args -p kp_cte:=1.7 -p kp_heading:=0.35 -p max_speed:=0.20 -p min_speed:=0.08 -p steer_bias:=-0.04 -p wait_time:=5.0 -p cooldown_time:=5.0 -p approach_time:=10.0 -p approach_speed:=0.15 -p lost_sight_time:=2.0 -p enabled:=false -p motors_armed:=false' > /tmp/master.log 2>&1 &"
 
 # Direccionales (Arduino Nano + 4 LEDs) — wrapper auto-restart
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
@@ -133,19 +133,26 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
 
 > **Direccionales para recompensa -5s**: `MasterSignals` publica automaticamente HAZARD (los 4 LEDs parpadean) en `/direccionales/cmd` cuando se detiene en una stop sign o cruce peatonal. El wrapper auto-detecta el puerto del Arduino (salta `myserial` y `rplidar`) y se relanza solo si el proceso muere.
 
-## Paso 4b: Verificar/lanzar driver del chasis
+## Paso 4b: Lanzar driver del chasis con auto-restart
 
-El driver `Ackman_driver_A1` **NO arranca solo al boot**. Hay que lanzarlo manualmente. Verificar primero si ya esta corriendo:
+El driver `Ackman_driver_A1` **NO arranca solo al boot** y a veces se queda mudo (MCU lockup, DDS stall, etc.). Lanzar el wrapper (auto-restart) + watchdog (detecta mudez y reinicia):
 ```bash
+# Wrapper: relanza Ackman_driver_A1 si sale (crash o kill)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
+  "pkill -9 -f '[r]un_ackman' || true; pkill -9 -f '[A]ckman_driver_A1' || true; sleep 2; setsid /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/navigation_control/share/navigation_control/scripts/run_ackman.sh > /tmp/ackman.log 2>&1 < /dev/null &"
+
+# Watchdog: vigila /vel_raw, mata el driver si no publica (el wrapper relanza)
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
+  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && python3 /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/navigation_control/share/navigation_control/scripts/ackman_watchdog.py' > /tmp/ackman_watchdog.log 2>&1 &"
+```
+Verificar (debe mostrar ~10 Hz):
+```bash
+sleep 6 && sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "source /opt/ros/humble/setup.bash && timeout 4 ros2 topic hz /vel_raw 2>&1 | head -2"
 ```
-Debe mostrar `average rate: ~10`. Si dice "does not appear to be published", lanzar:
-```bash
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "pkill -9 -f '[A]ckman'; sleep 2; nohup bash -c 'export ROBOT_TYPE=A1 RPLIDAR_TYPE=c1 CAMERA_TYPE=nuwa INIT_SERVO_S1=90 INIT_SERVO_S2=30 && source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && exec python3 -u /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/yahboomcar_bringup/lib/yahboomcar_bringup/Ackman_driver_A1' > /tmp/ackman.log 2>&1 &"
-```
 > **OJO**: NO usar `ros2 launch yahboomcar_ctrl yahboomcar_joy_launch.py` desde SSH (env vars de `~/.bashrc` no se cargan, mata `yahboom_joy_A1`). NO exportar `ROS_DOMAIN_ID=62` (los demas nodos del pipeline corren en domain 0). Detalles en `lanzar_obstaculos_dl.md` Paso 6b.
+>
+> **Auto-recovery**: `run_ackman.sh` es el padre (setsid). Cuando el driver muere o el watchdog lo mata, el wrapper lo relanza a los 2s. Si el MCU quedo fisicamente bloqueado (raro), apagar/encender el robot manualmente.
 
 ## Paso 5: Verificar nodos (~8s)
 ```bash
@@ -214,5 +221,5 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
 ## Matar todo
 ```bash
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "pkill -9 -f '[i]mage_subscriber' || true; pkill -9 -f '[t]raffic_detector' || true; pkill -9 -f '[m]aster_' || true; pkill -9 -f '[s]ignals_server' || true; pkill -9 -f '[c]amera_watchdog' || true; pkill -9 -f '[r]un_direccionales' || true; pkill -9 -f '[d]ireccionales_node' || true; sleep 2; echo 'Pipeline P1 detenido'"
+  "pkill -9 -f '[i]mage_subscriber' || true; pkill -9 -f '[t]raffic_detector' || true; pkill -9 -f '[m]aster_' || true; pkill -9 -f '[s]ignals_server' || true; pkill -9 -f '[c]amera_watchdog' || true; pkill -9 -f '[a]ckman_watchdog' || true; pkill -9 -f '[r]un_ackman' || true; pkill -9 -f '[A]ckman_driver_A1' || true; pkill -9 -f '[r]un_direccionales' || true; pkill -9 -f '[d]ireccionales_node' || true; sleep 2; echo 'Pipeline P1 detenido'"
 ```

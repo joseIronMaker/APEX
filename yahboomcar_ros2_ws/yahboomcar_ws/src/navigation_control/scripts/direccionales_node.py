@@ -35,6 +35,11 @@ except ImportError:
 # /dev/rplidar  = Slamtec C1 LiDAR (sending bytes here will crash the scanner)
 RESERVED_SYMLINKS = ('/dev/myserial', '/dev/rplidar')
 
+# Preferred symlink for the Arduino Nano. Provided by /etc/udev/rules.d/serial.rules
+# (matches CH340 at USB devpath 2.4, the Arduino sub-tree). If present, we use it
+# directly instead of scanning /dev/ttyUSB*.
+PREFERRED_SYMLINK = '/dev/arduino_nano'
+
 
 # UInt8 constants matching the Arduino protocol
 CMD_OFF    = 0
@@ -110,6 +115,11 @@ class DireccionalesNode(Node):
                 pass
 
         candidates = []
+        # Prefer the explicit Arduino symlink if it exists — avoids guessing
+        # and prevents ever writing to the chassis MCU (which shares vendor/product
+        # with the Arduino Nano and cannot be disambiguated by USB id alone).
+        if os.path.exists(PREFERRED_SYMLINK):
+            candidates.append(PREFERRED_SYMLINK)
         for i in range(4):
             candidates.append(f'/dev/ttyUSB{i}')
         for i in range(4):
