@@ -239,41 +239,17 @@ private:
                        bool sign_conf, float stop_dist) {
         cv::Mat vis = frame.clone();
 
-        // Min-area threshold for "valid" stop sign detections
-        const float frame_area = static_cast<float>(PROC_W * PROC_H);
-        const float min_area = frame_area * sign_min_area_pct_ / 100.0f;
-        const int min_side = (int)std::sqrt(min_area);  // for reference square
-
-        // Draw YOLO detections — color by accept/reject status
+        // Draw YOLO detections
         for (const auto& det : last_detections_) {
-            float det_area = (det.x2 - det.x1) * (det.y2 - det.y1);
-            bool accepted = (det_area >= min_area);
-            // GREEN if accepted, RED if rejected (too small / too far)
-            cv::Scalar color = accepted ? cv::Scalar(0, 255, 0) : cv::Scalar(0, 0, 255);
+            cv::Scalar color = (sign_conf) ? cv::Scalar(0, 0, 255) : cv::Scalar(0, 140, 255);
             cv::rectangle(vis,
                 cv::Point((int)det.x1, (int)det.y1),
                 cv::Point((int)det.x2, (int)det.y2),
                 color, 2);
             char label[64];
-            snprintf(label, sizeof(label), "%s %.0f%%",
-                accepted ? "STOP" : "REJ", det.confidence * 100);
+            snprintf(label, sizeof(label), "STOP %.0f%%", det.confidence * 100);
             cv::putText(vis, label, cv::Point((int)det.x1, (int)det.y1 - 5),
                 cv::FONT_HERSHEY_SIMPLEX, 0.4, color, 1);
-        }
-
-        // Min-area reference: small CYAN square in bottom-right corner showing
-        // the minimum bbox size that would be accepted (= zona de interes).
-        // Anything smaller than this is rejected as "too far / too small".
-        if (min_side > 4 && min_side < PROC_H - 30) {
-            int rx = PROC_W - min_side - 6;
-            int ry = PROC_H - min_side - 18;
-            cv::rectangle(vis, cv::Point(rx, ry),
-                          cv::Point(rx + min_side, ry + min_side),
-                          cv::Scalar(255, 255, 0), 1);
-            char mlabel[24];
-            snprintf(mlabel, sizeof(mlabel), "min %.1f%%", sign_min_area_pct_);
-            cv::putText(vis, mlabel, cv::Point(rx, ry - 2),
-                cv::FONT_HERSHEY_SIMPLEX, 0.32, cv::Scalar(255, 255, 0), 1);
         }
 
         // Status (stop sign only — crosswalk lives in line_detection)
