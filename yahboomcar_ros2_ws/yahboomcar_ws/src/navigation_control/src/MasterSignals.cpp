@@ -175,7 +175,7 @@ public:
         // stop_distance_target unused now (stop sign uses constant-crawl FSM)
         // but kept declared for API compatibility.
         declare_parameter("stop_distance_target", 0.30);
-        declare_parameter("crosswalk_distance_target", 0.12);  // calibrated 2026-04-08
+        declare_parameter("crosswalk_distance_target", 0.14);  // calibrated 2026-04-09
 
         load_params();
 
@@ -321,7 +321,19 @@ private:
 
         switch (signal_state_) {
         case SignalState::DRIVING: {
-            // Check for latched detections
+            // CROSSWALK has PRIORITY over stop sign:
+            // a cebra is a floor marking right in the robot's path; a stop
+            // sign sits on a pole further away. If both are co-detected,
+            // the cebra is closer and must be handled first.
+            if (crosswalk_detected_) {
+                crosswalk_detected_ = false;
+                current_trigger_ = "CROSSWALK";
+                crosswalk_count_++;
+                RCLCPP_WARN(get_logger(), "CROSSWALK #%d — approaching (%.1fs at %.2f m/s)",
+                            crosswalk_count_, approach_time_, approach_speed_);
+                change_state(SignalState::APPROACHING);
+                return;
+            }
             if (stop_sign_detected_) {
                 stop_sign_detected_ = false;
                 current_trigger_ = "STOP";
@@ -332,20 +344,27 @@ private:
                 change_state(SignalState::TRACKING_STOP);
                 return;
             }
-            if (crosswalk_detected_) {
-                crosswalk_detected_ = false;
-                current_trigger_ = "CROSSWALK";
-                crosswalk_count_++;
-                RCLCPP_WARN(get_logger(), "CROSSWALK #%d — approaching (%.1fs at %.2f m/s)",
-                            crosswalk_count_, approach_time_, approach_speed_);
-                change_state(SignalState::APPROACHING);
-                return;
-            }
             lane_follow();
             break;
         }
 
         case SignalState::TRACKING_STOP: {
+            // CROSSWALK INTERRUPT: a cebra appearing during stop-sign tracking
+            // is BETWEEN us and the sign — it's closer, so it must be handled
+            // first. After the WAIT+RESUMING+cooldown for the cebra, the stop
+            // sign (if still visible) will re-trigger TRACKING_STOP from DRIVING
+            // because RESUMING clears both detection latches.
+            if (crosswalk_detected_) {
+                crosswalk_detected_ = false;
+                current_trigger_ = "CROSSWALK";
+                crosswalk_count_++;
+                RCLCPP_WARN(get_logger(),
+                    "CROSSWALK #%d interrupting STOP tracking — handling cebra first",
+                    crosswalk_count_);
+                change_state(SignalState::APPROACHING);
+                return;
+            }
+
             // Stop sign — ORIGINAL APPROACH (constant approach_speed crawl).
             // Drops to approach_speed instantly on entry (chassis brakes
             // physically), then crawls until either trigger fires.

@@ -251,11 +251,11 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   </div>
 
   <div class="param-group">
-    <label>Crosswalk Distance Target (m) <span class="val" id="v_crosswalk_distance_target">0.12</span></label>
+    <label>Crosswalk Distance Target (m) <span class="val" id="v_crosswalk_distance_target">0.14</span></label>
     <div class="slider-row">
-      <input type="range" id="crosswalk_distance_target" min="0.08" max="0.50" step="0.01" value="0.12"
+      <input type="range" id="crosswalk_distance_target" min="0.08" max="0.50" step="0.01" value="0.14"
              oninput="setParam('master',this,'crosswalk_distance_target')">
-      <input type="number" id="n_crosswalk_distance_target" min="0.08" max="0.50" step="0.01" value="0.12"
+      <input type="number" id="n_crosswalk_distance_target" min="0.08" max="0.50" step="0.01" value="0.14"
              onchange="syncParam('master','crosswalk_distance_target',this.value)">
     </div>
     <div class="hint">Distancia (m) a la que se dispara el STOP en cebra. Mas bajo = mas cerca del cruce</div>
