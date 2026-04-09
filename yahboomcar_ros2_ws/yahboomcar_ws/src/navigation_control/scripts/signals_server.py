@@ -32,6 +32,10 @@ _traffic_buf = [None]
 _traffic_id = [0]
 traffic_lock = threading.Lock()
 
+_crosswalk_buf = [None]
+_crosswalk_id = [0]
+crosswalk_lock = threading.Lock()
+
 # Detection state
 detect_state = {'event': 0, 'stop_sign': False, 'crosswalk': False,
                 'stop_count': 0, 'cross_count': 0}
@@ -247,34 +251,47 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   </div>
 
   <div class="param-group">
-    <label>White Threshold <span class="val" id="v_white_thresh">170</span></label>
+    <label>Crosswalk Distance Target (m) <span class="val" id="v_crosswalk_distance_target">0.12</span></label>
     <div class="slider-row">
-      <input type="range" id="white_thresh" min="100" max="240" step="5" value="170"
-             oninput="setParam('traffic',this,'white_thresh')">
-      <input type="number" id="n_white_thresh" min="100" max="240" step="1" value="170"
-             onchange="syncParam('traffic','white_thresh',this.value)">
+      <input type="range" id="crosswalk_distance_target" min="0.08" max="0.50" step="0.01" value="0.12"
+             oninput="setParam('master',this,'crosswalk_distance_target')">
+      <input type="number" id="n_crosswalk_distance_target" min="0.08" max="0.50" step="0.01" value="0.12"
+             onchange="syncParam('master','crosswalk_distance_target',this.value)">
     </div>
-    <div class="hint">Umbral blanco para crosswalk (bajar si no detecta rayas)</div>
+    <div class="hint">Distancia (m) a la que se dispara el STOP en cebra. Mas bajo = mas cerca del cruce</div>
   </div>
 
   <div class="param-group">
-    <label>Min Stripes <span class="val" id="v_min_stripes">3</span></label>
+    <label>Cross Trans Thresh <span class="val" id="v_trans_thresh">12</span></label>
     <div class="slider-row">
-      <input type="range" id="min_stripes" min="2" max="6" step="1" value="3"
-             oninput="setParam('traffic',this,'min_stripes')">
-      <input type="number" id="n_min_stripes" min="2" max="6" step="1" value="3"
-             onchange="syncParam('traffic','min_stripes',this.value)">
+      <input type="range" id="trans_thresh" min="4" max="20" step="1" value="12"
+             oninput="setParam('crosswalk',this,'trans_thresh')">
+      <input type="number" id="n_trans_thresh" min="4" max="20" step="1" value="12"
+             onchange="syncParam('crosswalk','trans_thresh',this.value)">
     </div>
+    <div class="hint">Min transiciones blanco-negro/fila para contar como franja (subir = mas estricto)</div>
   </div>
 
   <div class="param-group">
-    <label>Crosswalk ROI Top % <span class="val" id="v_crosswalk_roi_top_pct">55</span></label>
+    <label>Cross Row Thresh <span class="val" id="v_row_thresh">25</span></label>
     <div class="slider-row">
-      <input type="range" id="crosswalk_roi_top_pct" min="30" max="80" step="5" value="55"
-             oninput="setParam('traffic',this,'crosswalk_roi_top_pct')">
-      <input type="number" id="n_crosswalk_roi_top_pct" min="30" max="80" step="1" value="55"
-             onchange="syncParam('traffic','crosswalk_roi_top_pct',this.value)">
+      <input type="range" id="row_thresh" min="5" max="60" step="1" value="25"
+             oninput="setParam('crosswalk',this,'row_thresh')">
+      <input type="number" id="n_row_thresh" min="5" max="60" step="1" value="25"
+             onchange="syncParam('crosswalk','row_thresh',this.value)">
     </div>
+    <div class="hint">Min filas con patron de cebra para confirmar (subir = menos falsos)</div>
+  </div>
+
+  <div class="param-group">
+    <label>Cross Adaptive C <span class="val" id="v_adaptive_c">-12</span></label>
+    <div class="slider-row">
+      <input type="range" id="adaptive_c" min="-20" max="0" step="1" value="-12"
+             oninput="setParam('crosswalk',this,'adaptive_c')">
+      <input type="number" id="n_adaptive_c" min="-20" max="0" step="1" value="-12"
+             onchange="syncParam('crosswalk','adaptive_c',this.value)">
+    </div>
+    <div class="hint">Bias del threshold adaptativo (mas negativo = mas estricto, menos blanco falso)</div>
   </div>
 
   <div class="status" id="status"></div>
@@ -465,7 +482,12 @@ class MJPEGHandler(BaseHTTPRequestHandler):
             target = data.get('target', 'master')
             name = data.get('name', '')
             value = data.get('value', 0)
-            node_name = '/master_control' if target == 'master' else '/traffic_detector'
+            target_to_node = {
+                'master':    '/master_control',
+                'traffic':   '/traffic_detector',
+                'crosswalk': '/crosswalk_detector',
+            }
+            node_name = target_to_node.get(target, '/master_control')
             ok, msg = ros_node.set_node_param(node_name, name, value)
             self._json({'ok': ok, 'message': msg})
 
@@ -509,6 +531,9 @@ class SignalsNode(Node):
 
         self.create_subscription(Image, '/lane_detection/debug_image', self._lane_cb, 5)
         self.create_subscription(Image, '/traffic/debug_image', self._traffic_cb, 5)
+        # Crosswalk debug from the new crosswalk_detector node — drawn as a
+        # picture-in-picture overlay on top of the traffic stream below.
+        self.create_subscription(Image, '/traffic/crosswalk_debug', self._crosswalk_cb, 5)
         self.create_subscription(UInt8, '/traffic/event', self._event_cb, 10)
         self.create_subscription(Bool, '/traffic/stop_sign', self._stop_cb, 10)
         self.create_subscription(Bool, '/traffic/crosswalk', self._cross_cb, 10)
@@ -559,9 +584,33 @@ class SignalsNode(Node):
     def _traffic_cb(self, msg):
         try:
             img = bridge.imgmsg_to_cv2(msg, 'bgr8')
+            # Picture-in-picture: paste latest crosswalk debug into corner
+            with crosswalk_lock:
+                cw = _crosswalk_buf[0]
+            if cw is not None:
+                # Resize to ~30% of traffic width and paste TOP-LEFT
+                pip_w = max(80, img.shape[1] // 3)
+                pip_h = int(cw.shape[0] * pip_w / cw.shape[1])
+                pip = cv2.resize(cw, (pip_w, pip_h))
+                y0 = 4
+                x0 = 4
+                if y0 + pip_h < img.shape[0] and x0 + pip_w < img.shape[1]:
+                    img[y0:y0+pip_h, x0:x0+pip_w] = pip
+                    cv2.rectangle(img,
+                                  (x0-1, y0-1), (x0+pip_w, y0+pip_h),
+                                  (0, 255, 255), 1)
             with traffic_lock:
                 _traffic_buf[0] = img
                 _traffic_id[0] += 1
+        except Exception:
+            pass
+
+    def _crosswalk_cb(self, msg):
+        try:
+            img = bridge.imgmsg_to_cv2(msg, 'bgr8')
+            with crosswalk_lock:
+                _crosswalk_buf[0] = img
+                _crosswalk_id[0] += 1
         except Exception:
             pass
 

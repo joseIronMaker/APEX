@@ -1,23 +1,23 @@
 // ============================================================
-// traffic_detector.cpp — Stop sign (YOLO) + crosswalk (classical CV)
+// traffic_detector.cpp — Stop sign (YOLO) only
 //
-// Hybrid approach:
-//   Stop sign:  YOLOv8n pre-trained COCO, class 11 = stop sign
-//               TensorRT FP16, own CUDA stream, ~3ms at 320x320
-//   Crosswalk:  Classical CV, white threshold + row projection
-//               100% CPU, ~0.5ms
+// YOLOv8n pre-trained COCO, class 11 = stop sign
+// TensorRT FP16, own CUDA stream, ~3ms at 320x320
 //
-// Both run at ~5 Hz (throttled). Total GPU impact: ~1.5%.
-// Does NOT interfere with U-Net lane detection.
+// Crosswalk detection lives in image_subscriber_dl.cpp on the bird-eye
+// 128x128 — far more reliable (no perspective, frequency analysis
+// distinguishes cebra from solid white lines).
 //
 // Subscribes:
 //   /ascamera_hp60c/camera_publisher/rgb0/image
 //
 // Publishes:
-//   /traffic/stop_sign   (Bool)  — confirmed stop sign nearby
-//   /traffic/crosswalk    (Bool)  — confirmed crosswalk nearby
-//   /traffic/event        (UInt8) — 1=stop, 2=crosswalk, 0=none
-//   /traffic/debug_image  (Image) — annotated visualization
+//   /traffic/stop_sign      (Bool)    — confirmed stop sign nearby
+//   /traffic/event          (UInt8)   — 1=stop, 0=none
+//   /traffic/stop_distance  (Float32) — meters to stop sign (-1 = none)
+//   /traffic/debug_image    (Image)   — annotated visualization
+//
+// Distance estimation: pinhole flat-floor projection of bbox bottom y.
 // ============================================================
 
 #include <chrono>
@@ -31,6 +31,7 @@
 #include <sensor_msgs/msg/image.hpp>
 #include <std_msgs/msg/bool.hpp>
 #include <std_msgs/msg/u_int8.hpp>
+#include <std_msgs/msg/float32.hpp>
 #if __has_include(<cv_bridge/cv_bridge.hpp>)
 #include <cv_bridge/cv_bridge.hpp>
 #else
@@ -60,15 +61,14 @@ public:
         declare_parameter<std::string>("yolo_engine_path", "");
         declare_parameter("yolo_conf_thresh", 0.15);
         declare_parameter("yolo_nms_thresh", 0.45);
-        declare_parameter("sign_min_area_pct", 1.2);  // min bbox area as % of frame
+        declare_parameter("sign_min_area_pct", 0.30);  // calibrated 2026-04-08
 
-        // --- Crosswalk (classical CV) ---
-        declare_parameter("white_thresh", 170);
-        declare_parameter("min_stripes", 3);
-        declare_parameter("stripe_min_white_pct", 15.0);
-        declare_parameter("stripe_min_rows", 3);
-        declare_parameter("crosswalk_roi_top_pct", 55);
-        declare_parameter("crosswalk_roi_bot_pct", 95);
+        // --- Distance estimation (camera geometry, flat-floor projection) ---
+        // Used to estimate distance to the stop sign so MasterSignals
+        // can stop within 30cm (reglamento P1). Calibrate per camera mount.
+        declare_parameter("camera_height_m", 0.12);   // robot mount height
+        declare_parameter("camera_pitch_deg", 10.0);  // downward tilt
+        declare_parameter("camera_fov_v_deg", 50.0);  // vertical FOV
 
         load_params();
 
@@ -96,15 +96,17 @@ public:
 
         // --- Publishers ---
         stop_sign_pub_ = create_publisher<std_msgs::msg::Bool>("/traffic/stop_sign", 10);
-        crosswalk_pub_ = create_publisher<std_msgs::msg::Bool>("/traffic/crosswalk", 10);
         event_pub_ = create_publisher<std_msgs::msg::UInt8>("/traffic/event", 10);
         debug_pub_ = image_transport::create_publisher(this, "/traffic/debug_image");
+        // Distance in meters; -1.0 = no detection this frame
+        stop_distance_pub_ = create_publisher<std_msgs::msg::Float32>("/traffic/stop_distance", 10);
 
         param_cb_ = add_on_set_parameters_callback(
             std::bind(&TrafficDetector::on_param_change, this, _1));
 
-        RCLCPP_INFO(get_logger(), "TrafficDetector ready: YOLO=%s crosswalk_thresh=%d stripes>=%d",
-            yolo_loaded_ ? "ON" : "OFF", white_thresh_, min_stripes_);
+        RCLCPP_INFO(get_logger(),
+            "TrafficDetector ready: YOLO=%s (stop sign only — crosswalk in line_detection)",
+            yolo_loaded_ ? "ON" : "OFF");
     }
 
 private:
@@ -160,91 +162,81 @@ private:
             }
         }
 
-        // --- Classical: crosswalk ---
-        bool cross_raw = detect_crosswalk(proc_frame_);
-
-        // --- Confirmation buffer ---
+        // --- Confirmation buffer (stop sign only) ---
         sign_history_.push_back(sign_raw);
-        cross_history_.push_back(cross_raw);
         if ((int)sign_history_.size() > confirm_window_) sign_history_.pop_front();
-        if ((int)cross_history_.size() > confirm_window_) cross_history_.pop_front();
-
         int sign_count = std::count(sign_history_.begin(), sign_history_.end(), true);
-        int cross_count = std::count(cross_history_.begin(), cross_history_.end(), true);
-
         bool stop_confirmed = sign_count >= confirm_frames_;
-        bool cross_confirmed = cross_count >= confirm_frames_;
+
+        // --- Distance estimation (geometric, flat-floor projection) ---
+        // Bottom-of-bbox y → distance assuming base ~at floor. Small offset
+        // (sign on a pole) is absorbed by tuning stop_distance_target downstream.
+        float stop_dist = -1.0f;
+        if (yolo_loaded_) {
+            const float frame_area = static_cast<float>(PROC_W * PROC_H);
+            const float min_area = frame_area * sign_min_area_pct_ / 100.0f;
+            for (const auto& det : last_detections_) {
+                float det_area = (det.x2 - det.x1) * (det.y2 - det.y1);
+                if (det_area < min_area) continue;
+                float d = static_cast<float>(pixel_y_to_distance_m(static_cast<int>(det.y2)));
+                if (stop_dist < 0.0f || d < stop_dist) stop_dist = d;
+            }
+        }
 
         // --- Publish ---
-        std_msgs::msg::Bool stop_msg, cross_msg;
+        std_msgs::msg::Bool stop_msg;
         stop_msg.data = stop_confirmed;
-        cross_msg.data = cross_confirmed;
         stop_sign_pub_->publish(stop_msg);
-        crosswalk_pub_->publish(cross_msg);
 
         std_msgs::msg::UInt8 event_msg;
-        event_msg.data = stop_confirmed ? 1 : (cross_confirmed ? 2 : 0);
+        event_msg.data = stop_confirmed ? 1 : 0;
         event_pub_->publish(event_msg);
+
+        std_msgs::msg::Float32 stop_dist_msg;
+        stop_dist_msg.data = stop_dist;
+        stop_distance_pub_->publish(stop_dist_msg);
 
         // --- Debug ---
         if (enable_debug_) {
-            publish_debug(proc_frame_, sign_raw, cross_raw, stop_confirmed, cross_confirmed);
+            publish_debug(proc_frame_, sign_raw, stop_confirmed, stop_dist);
         }
     }
 
     // ============================================================
-    // Crosswalk: white threshold → row projection → peak count
+    // Pixel y → distance on a flat floor (pinhole model)
     //
-    // Crosswalk stripes are horizontal white bands spanning much of
-    // the lane width (~15cm on 40cm lane = ~37%). Lane lines are
-    // narrow vertical lines (~5% of width per row). The row projection
-    // easily distinguishes them with a width threshold.
+    // Given a pixel row y in a frame of height img_h, returns the
+    // distance from the camera to the floor point that projects to
+    // that row, assuming:
+    //   - flat floor in front of robot
+    //   - camera fixed at height camera_height_m_
+    //   - pitched downward by camera_pitch_deg_
+    //   - vertical FOV = camera_fov_v_deg_
+    //
+    //   angle_below_horizon = pitch + (y - H/2) * fov_v / H
+    //   distance            = camera_height / tan(angle_below_horizon)
+    //
+    // Returns 1000.0 if the pixel is at/above the horizon (no intersection).
+    // Used for both crosswalk (lowest stripe row) and stop sign (bbox y2).
+    // For non-floor objects (sign on a small pole) the small height offset
+    // is absorbed by tuning the *_distance_target params downstream.
     // ============================================================
-    bool detect_crosswalk(const cv::Mat& frame) {
-        int y_top = frame.rows * crosswalk_roi_top_pct_ / 100;
-        int y_bot = frame.rows * crosswalk_roi_bot_pct_ / 100;
-        if (y_bot <= y_top) return false;
-        cv::Mat roi = frame(cv::Rect(0, y_top, frame.cols, y_bot - y_top));
-
-        cv::cvtColor(roi, gray_buf_, cv::COLOR_BGR2GRAY);
-        cv::threshold(gray_buf_, binary_buf_, white_thresh_, 255, cv::THRESH_BINARY);
-        cv::morphologyEx(binary_buf_, binary_buf_, cv::MORPH_OPEN, morph_kernel_3_);
-
-        int roi_h = binary_buf_.rows;
-        int roi_w = binary_buf_.cols;
-        int min_white_px = (int)(roi_w * stripe_min_white_pct_ / 100.0);
-
-        int stripe_count = 0;
-        int consecutive = 0;
-        cross_stripe_rows_.clear();
-
-        for (int r = 0; r < roi_h; r++) {
-            int white_count = cv::countNonZero(binary_buf_.row(r));
-            if (white_count >= min_white_px) {
-                consecutive++;
-            } else {
-                if (consecutive >= stripe_min_rows_) {
-                    stripe_count++;
-                    cross_stripe_rows_.push_back(y_top + r - consecutive / 2);
-                }
-                consecutive = 0;
-            }
-        }
-        if (consecutive >= stripe_min_rows_) {
-            stripe_count++;
-            cross_stripe_rows_.push_back(y_top + roi_h - consecutive / 2);
-        }
-
-        cross_roi_y_top_ = y_top;
-        cross_roi_y_bot_ = y_bot;
-        return stripe_count >= min_stripes_;
+    double pixel_y_to_distance_m(int pixel_y, int img_h = PROC_H) const {
+        constexpr double DEG2RAD = M_PI / 180.0;
+        const double pitch_rad = camera_pitch_deg_ * DEG2RAD;
+        const double fov_rad = camera_fov_v_deg_ * DEG2RAD;
+        const double angle_per_px = fov_rad / static_cast<double>(img_h);
+        const double angle_below_center = (pixel_y - img_h / 2.0) * angle_per_px;
+        const double total_angle = pitch_rad + angle_below_center;
+        if (total_angle <= 0.005) return 1000.0;  // ~at/above horizon
+        return camera_height_m_ / std::tan(total_angle);
     }
 
     // ============================================================
     // Debug image
     // ============================================================
-    void publish_debug(const cv::Mat& frame, bool sign_raw, bool cross_raw,
-                       bool sign_conf, bool cross_conf) {
+    void publish_debug(const cv::Mat& frame, bool sign_raw,
+                       bool sign_conf, float stop_dist) {
         cv::Mat vis = frame.clone();
 
         // Draw YOLO detections
@@ -260,30 +252,12 @@ private:
                 cv::FONT_HERSHEY_SIMPLEX, 0.4, color, 1);
         }
 
-        // Draw crosswalk ROI and detected stripes
-        cv::rectangle(vis,
-            cv::Point(0, cross_roi_y_top_),
-            cv::Point(frame.cols - 1, cross_roi_y_bot_),
-            cv::Scalar(180, 180, 0), 1);
-        for (int row : cross_stripe_rows_) {
-            cv::line(vis, cv::Point(0, row), cv::Point(frame.cols - 1, row),
-                cv::Scalar(0, 255, 255), 1);
-        }
-        if (!cross_stripe_rows_.empty()) {
-            char buf[32];
-            snprintf(buf, sizeof(buf), "%d stripes", (int)cross_stripe_rows_.size());
-            cv::putText(vis, buf, cv::Point(2, cross_roi_y_top_ + 12),
-                cv::FONT_HERSHEY_SIMPLEX, 0.35, cv::Scalar(0, 255, 255), 1);
-        }
-
-        // Status
+        // Status (stop sign only — crosswalk lives in line_detection)
         const char* status = "scanning...";
         cv::Scalar color(200, 200, 200);
         int thick = 1;
         if (sign_conf) { status = ">>> STOP SIGN <<<"; color = {0,0,255}; thick = 2; }
-        else if (cross_conf) { status = ">>> CROSSWALK <<<"; color = {0,255,255}; thick = 2; }
         else if (sign_raw) { status = "stop? (confirming)"; color = {0,140,255}; }
-        else if (cross_raw) { status = "cross? (confirming)"; color = {0,200,200}; }
         cv::putText(vis, status, cv::Point(PROC_W / 2 - 80, 15),
             cv::FONT_HERSHEY_SIMPLEX, 0.45, color, thick);
 
@@ -291,6 +265,14 @@ private:
         cv::putText(vis, yolo_loaded_ ? "YOLO:ON" : "YOLO:OFF",
             cv::Point(PROC_W - 65, 15), cv::FONT_HERSHEY_SIMPLEX, 0.3,
             yolo_loaded_ ? cv::Scalar(0,255,0) : cv::Scalar(0,0,255), 1);
+
+        // Stop sign distance overlay
+        if (stop_dist > 0.0f) {
+            char dlabel[32];
+            snprintf(dlabel, sizeof(dlabel), "S: %.2fm", stop_dist);
+            cv::putText(vis, dlabel, cv::Point(PROC_W - 75, 30),
+                cv::FONT_HERSHEY_SIMPLEX, 0.4, cv::Scalar(0, 0, 255), 1);
+        }
 
         auto msg = cv_bridge::CvImage(std_msgs::msg::Header(), "bgr8", vis).toImageMsg();
         debug_pub_.publish(*msg);
@@ -311,12 +293,9 @@ private:
         yolo_nms_thresh_ = get_parameter("yolo_nms_thresh").as_double();
         sign_min_area_pct_ = get_parameter("sign_min_area_pct").as_double();
 
-        white_thresh_ = get_parameter("white_thresh").as_int();
-        min_stripes_ = get_parameter("min_stripes").as_int();
-        stripe_min_white_pct_ = get_parameter("stripe_min_white_pct").as_double();
-        stripe_min_rows_ = get_parameter("stripe_min_rows").as_int();
-        crosswalk_roi_top_pct_ = get_parameter("crosswalk_roi_top_pct").as_int();
-        crosswalk_roi_bot_pct_ = get_parameter("crosswalk_roi_bot_pct").as_int();
+        camera_height_m_ = get_parameter("camera_height_m").as_double();
+        camera_pitch_deg_ = get_parameter("camera_pitch_deg").as_double();
+        camera_fov_v_deg_ = get_parameter("camera_fov_v_deg").as_double();
     }
 
     rcl_interfaces::msg::SetParametersResult on_param_change(
@@ -328,7 +307,7 @@ private:
             if (n == "processing_enabled") {
                 processing_enabled_ = p.as_bool();
                 RCLCPP_INFO(get_logger(), "Processing %s", processing_enabled_ ? "ENABLED" : "DISABLED");
-                if (!processing_enabled_) { sign_history_.clear(); cross_history_.clear(); }
+                if (!processing_enabled_) { sign_history_.clear(); }
             }
             else if (n == "enable_debug") enable_debug_ = p.as_bool();
             else if (n == "process_every_n") process_every_n_ = p.as_int();
@@ -337,12 +316,9 @@ private:
             else if (n == "yolo_conf_thresh") yolo_conf_thresh_ = p.as_double();
             else if (n == "yolo_nms_thresh") yolo_nms_thresh_ = p.as_double();
             else if (n == "sign_min_area_pct") sign_min_area_pct_ = p.as_double();
-            else if (n == "white_thresh") white_thresh_ = p.as_int();
-            else if (n == "min_stripes") min_stripes_ = p.as_int();
-            else if (n == "stripe_min_white_pct") stripe_min_white_pct_ = p.as_double();
-            else if (n == "stripe_min_rows") stripe_min_rows_ = p.as_int();
-            else if (n == "crosswalk_roi_top_pct") crosswalk_roi_top_pct_ = p.as_int();
-            else if (n == "crosswalk_roi_bot_pct") crosswalk_roi_bot_pct_ = p.as_int();
+            else if (n == "camera_height_m") camera_height_m_ = p.as_double();
+            else if (n == "camera_pitch_deg") camera_pitch_deg_ = p.as_double();
+            else if (n == "camera_fov_v_deg") camera_fov_v_deg_ = p.as_double();
             RCLCPP_INFO(get_logger(), "Param '%s' updated", n.c_str());
         }
         return result;
@@ -351,8 +327,8 @@ private:
     // --- ROS ---
     rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr cam_sub_;
     rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr stop_sign_pub_;
-    rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr crosswalk_pub_;
     rclcpp::Publisher<std_msgs::msg::UInt8>::SharedPtr event_pub_;
+    rclcpp::Publisher<std_msgs::msg::Float32>::SharedPtr stop_distance_pub_;
     image_transport::Publisher debug_pub_;
     rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr param_cb_;
 
@@ -365,28 +341,24 @@ private:
     float sign_min_area_pct_ = 0.3f;
     std::vector<YoloDetection> last_detections_;
 
-    // --- Classical CV params ---
+    // --- General params ---
     bool processing_enabled_ = false;
     bool enable_debug_ = true;
     int process_every_n_ = 3;
     int confirm_frames_ = 3;
     int confirm_window_ = 5;
-    int white_thresh_ = 170;
-    int min_stripes_ = 3;
-    double stripe_min_white_pct_ = 15.0;
-    int stripe_min_rows_ = 3;
-    int crosswalk_roi_top_pct_ = 55, crosswalk_roi_bot_pct_ = 95;
+
+    // --- Camera geometry (for distance estimation) ---
+    double camera_height_m_ = 0.12;
+    double camera_pitch_deg_ = 10.0;
+    double camera_fov_v_deg_ = 50.0;
 
     // --- State ---
     int frame_count_ = 0;
     std::deque<bool> sign_history_;
-    std::deque<bool> cross_history_;
 
     // --- Reusable buffers ---
-    cv::Mat proc_frame_, gray_buf_, binary_buf_;
-    cv::Mat morph_kernel_3_ = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(3, 3));
-    std::vector<int> cross_stripe_rows_;
-    int cross_roi_y_top_ = 0, cross_roi_y_bot_ = 0;
+    cv::Mat proc_frame_;
 };
 
 int main(int argc, char** argv) {

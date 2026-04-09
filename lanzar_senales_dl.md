@@ -108,13 +108,19 @@ Si falla, usar Level 1/2/3 de `lanzar_obstaculos_dl.md`.
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run lane_detection image_subscriber_dl --ros-args -p engine_path:=/home/jetson/lane_model/unet_v3_lane_fp16.engine -p enable_web_view:=true -p headless:=true -p processing_enabled:=true' > /tmp/dl_lane.log 2>&1 &"
 
-# Traffic detector (YOLO stop sign + classical crosswalk) — processing ON desde inicio
+# Traffic detector (YOLO stop sign only — crosswalk lives in crosswalk_detector)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run traffic_detection traffic_detector --ros-args -p yolo_engine_path:=/home/jetson/yolo_model/yolov8n_fp16.engine -p processing_enabled:=true -p enable_debug:=true -p yolo_conf_thresh:=0.15 -p sign_min_area_pct:=0.3' > /tmp/traffic.log 2>&1 &"
+  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run traffic_detection traffic_detector --ros-args -p yolo_engine_path:=/home/jetson/yolo_model/yolov8n_fp16.engine -p processing_enabled:=true -p enable_debug:=true' > /tmp/traffic.log 2>&1 &"
 
-# MasterSignals (lane following + approach + 5s stops + lost-sight detection)
+# Crosswalk detector (standalone, bird-eye 128x128 frequency analysis)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run navigation_control master_signals --ros-args -p kp_cte:=1.7 -p kp_heading:=0.35 -p max_speed:=0.25 -p min_speed:=0.08 -p steer_bias:=-0.04 -p wait_time:=5.0 -p cooldown_time:=5.0 -p approach_time:=10.0 -p approach_speed:=0.15 -p lost_sight_time:=2.0 -p enabled:=false -p motors_armed:=false' > /tmp/master.log 2>&1 &"
+  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run traffic_detection crosswalk_detector --ros-args -p processing_enabled:=true -p enable_debug:=true' > /tmp/crosswalk.log 2>&1 &"
+
+# MasterSignals — calibrated defaults are baked into the code; just gate motors.
+# Stop sign: TRACKING_STOP at constant approach_speed, no hazards, lost_sight 2s
+# Crosswalk: APPROACHING crawl, distance trigger 0.12m
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
+  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run navigation_control master_signals --ros-args -p enabled:=false -p motors_armed:=false' > /tmp/master.log 2>&1 &"
 
 # Direccionales (Arduino Nano + 4 LEDs) — wrapper auto-restart
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
@@ -208,6 +214,18 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
 # Cambiar direccion CW/CCW
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "source /opt/ros/humble/setup.bash && ros2 param set /master_control clockwise false"
+
+# Calibrar geometria de la camara (distancia al cruce/senal)
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
+  "source /opt/ros/humble/setup.bash && ros2 param set /traffic_detector camera_height_m 0.12 && ros2 param set /traffic_detector camera_pitch_deg 12.0 && ros2 param set /traffic_detector camera_fov_v_deg 50.0"
+
+# Ajustar distancia de parada (reglamento: ≤30 cm)
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
+  "source /opt/ros/humble/setup.bash && ros2 param set /master_control crosswalk_distance_target 0.28 && ros2 param set /master_control stop_distance_target 0.32"
+
+# Ver distancia en vivo (m, -1 si no hay deteccion)
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
+  "source /opt/ros/humble/setup.bash && timeout 5 ros2 topic echo /traffic/crosswalk_distance --field data"
 ```
 
 ## Ver logs

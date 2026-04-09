@@ -61,4 +61,16 @@ ament_target_dependencies(traffic_detector
 install(TARGETS traffic_detector
   DESTINATION lib/${PROJECT_NAME})
 
+# ---- Crosswalk Detector Node (separate process — no TensorRT) ----
+# Bird-eye warp + CLAHE + frequency analysis on 128x128.
+# Replicates the bird-eye stage from image_subscriber_dl so the lane
+# node stays untouched. CPU-only, ~1ms per frame.
+add_executable(crosswalk_detector src/crosswalk_detector.cpp)
+target_compile_features(crosswalk_detector PUBLIC cxx_std_17)
+ament_target_dependencies(crosswalk_detector
+  rclcpp std_msgs sensor_msgs cv_bridge image_transport OpenCV)
+
+install(TARGETS crosswalk_detector
+  DESTINATION lib/${PROJECT_NAME})
+
 ament_package()

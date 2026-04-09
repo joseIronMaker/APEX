@@ -11,11 +11,13 @@
 // NO obstacles in Prueba 1 — only lane following + signal response.
 //
 // Subscribes:
-//   /lane_detection/control_ref (Vector3)  — CTE, heading, curvature
-//   /lane_detection/lane_state  (UInt8)    — lane state
-//   /lane_detection/confidence  (Float32)  — detection confidence
-//   /traffic/stop_sign          (Bool)     — stop sign detected
-//   /traffic/crosswalk          (Bool)     — crosswalk detected
+//   /lane_detection/control_ref   (Vector3)  — CTE, heading, curvature
+//   /lane_detection/lane_state    (UInt8)    — lane state
+//   /lane_detection/confidence    (Float32)  — detection confidence
+//   /traffic/stop_sign            (Bool)     — stop sign detected (latch)
+//   /traffic/crosswalk            (Bool)     — crosswalk detected  (latch)
+//   /traffic/stop_distance        (Float32)  — meters to stop sign (-1=none)
+//   /traffic/crosswalk_distance   (Float32)  — meters to crosswalk (-1=none)
 //
 // Publishes:
 //   /cmd_vel (Twist)               — steering + velocity
@@ -43,18 +45,21 @@
 #include <geometry_msgs/msg/vector3.hpp>
 
 enum class SignalState {
-    DRIVING,      // Normal lane following
-    APPROACHING,  // Detected sign — crawl forward to get closer
-    WAITING,      // Stopped, counting 5 seconds
-    RESUMING      // Back to cruise (cooldown, ignoring detections)
+    DRIVING,        // Normal lane following
+    TRACKING_STOP,  // Stop sign seen — KEEP DRIVING normal until lost_sight,
+                    // then transition to WAITING (no slow-crawl phase, no hazards)
+    APPROACHING,    // Crosswalk only — crawl forward until distance trigger
+    WAITING,        // Stopped, counting 5 seconds (hazards ON)
+    RESUMING        // Back to cruise (cooldown, ignoring detections)
 };
 
 static const char* stateStr(SignalState s) {
     switch (s) {
-        case SignalState::DRIVING:     return "DRIVING";
-        case SignalState::APPROACHING: return "APPROACHING";
-        case SignalState::WAITING:     return "WAITING";
-        case SignalState::RESUMING:    return "RESUMING";
+        case SignalState::DRIVING:       return "DRIVING";
+        case SignalState::TRACKING_STOP: return "TRACKING_STOP";
+        case SignalState::APPROACHING:   return "APPROACHING";
+        case SignalState::WAITING:       return "WAITING";
+        case SignalState::RESUMING:      return "RESUMING";
     }
     return "?";
 }
@@ -67,6 +72,8 @@ private:
     rclcpp::Subscription<std_msgs::msg::Float32>::SharedPtr confidence_sub_;
     rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr stop_sign_sub_;
     rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr crosswalk_sub_;
+    rclcpp::Subscription<std_msgs::msg::Float32>::SharedPtr stop_distance_sub_;
+    rclcpp::Subscription<std_msgs::msg::Float32>::SharedPtr crosswalk_distance_sub_;
 
     // --- Publishers ---
     rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_pub_;
@@ -119,6 +126,10 @@ private:
     std::chrono::steady_clock::time_point state_entry_time_;
     std::string current_trigger_;  // "STOP" or "CROSSWALK"
 
+    // --- Distance from traffic_detector (-1.0 = no detection this frame) ---
+    float stop_distance_m_ = -1.0f;
+    float crosswalk_distance_m_ = -1.0f;
+
     // --- Signal params ---
     double wait_time_;        // seconds to wait at signal (reglamento: 5s)
     double cooldown_time_;    // seconds after resume before next detection
@@ -127,6 +138,8 @@ private:
     double approach_speed_;   // speed during approach (slow crawl)
     double lost_sight_time_;  // seconds without seeing sign before forcing stop
                               // (sign disappeared = passed it = stop NOW)
+    double stop_distance_target_;       // m — kept for API compat (unused by stop sign FSM now)
+    double crosswalk_distance_target_;  // m — stop when crosswalk closer than this
 
     // --- Counters (for scoring info) ---
     int stop_sign_count_ = 0;
@@ -155,8 +168,14 @@ public:
         declare_parameter("approach_time", 10.0);   // MAX seconds crawling (safety
                                                     // upper bound only — nominal
                                                     // stop is lost_sight_time)
-        declare_parameter("approach_speed", 0.15);  // m/s during approach
+        declare_parameter("approach_speed", 0.10);  // m/s during approach (calibrated)
         declare_parameter("lost_sight_time", 2.0);  // sec without sign = passed it
+
+        // Distance triggers (per reglamento Prueba 1: stop within 30cm)
+        // stop_distance_target unused now (stop sign uses constant-crawl FSM)
+        // but kept declared for API compatibility.
+        declare_parameter("stop_distance_target", 0.30);
+        declare_parameter("crosswalk_distance_target", 0.12);  // calibrated 2026-04-08
 
         load_params();
 
@@ -209,6 +228,21 @@ public:
                 }
             });
 
+        // Distance topics from traffic_detector. -1.0 = no detection this frame.
+        // We always store the latest reading and the APPROACHING state checks
+        // dist > 0 before triggering, so stale -1 publications don't fire.
+        stop_distance_sub_ = create_subscription<std_msgs::msg::Float32>(
+            "/traffic/stop_distance", 1,
+            [this](const std_msgs::msg::Float32::SharedPtr msg) {
+                stop_distance_m_ = msg->data;
+            });
+
+        crosswalk_distance_sub_ = create_subscription<std_msgs::msg::Float32>(
+            "/traffic/crosswalk_distance", 1,
+            [this](const std_msgs::msg::Float32::SharedPtr msg) {
+                crosswalk_distance_m_ = msg->data;
+            });
+
         cmd_vel_pub_ = create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", 10);
         direccional_pub_ = create_publisher<std_msgs::msg::UInt8>("/direccionales/cmd", 10);
 
@@ -250,23 +284,27 @@ private:
         signal_state_ = new_state;
         state_entry_time_ = std::chrono::steady_clock::now();
 
-        // Reset lost-sight timer when entering APPROACHING — the detection
-        // that triggered us was just confirmed, so the sign IS visible NOW.
-        if (new_state == SignalState::APPROACHING) {
+        // Reset lost-sight timer when entering APPROACHING or TRACKING_STOP —
+        // the detection that triggered us was just confirmed, so the sign IS
+        // visible NOW.
+        if (new_state == SignalState::APPROACHING ||
+            new_state == SignalState::TRACKING_STOP) {
             auto now_pt = std::chrono::steady_clock::now();
             if (current_trigger_ == "STOP") stop_last_visible_ = now_pt;
             else crosswalk_last_visible_ = now_pt;
         }
 
-        // Hazard ON during APPROACHING + WAITING (reglamento: -5s reward
-        // for activating intermittentes when stopping at stop sign).
-        // OFF for normal driving and resume.
+        // Hazards ON only when stopped/stopping. TRACKING_STOP keeps full
+        // speed and NO hazards (per user request). The reglamento -5s reward
+        // is granted for hazards while STOPPED at the stop sign — that
+        // happens in WAITING.
         switch (new_state) {
             case SignalState::APPROACHING:
             case SignalState::WAITING:
                 publish_direccional(DIR_HAZARD);
                 break;
             case SignalState::DRIVING:
+            case SignalState::TRACKING_STOP:
             case SignalState::RESUMING:
                 publish_direccional(DIR_OFF);
                 break;
@@ -288,9 +326,10 @@ private:
                 stop_sign_detected_ = false;
                 current_trigger_ = "STOP";
                 stop_sign_count_++;
-                RCLCPP_WARN(get_logger(), "STOP SIGN #%d — approaching (%.1fs at %.2f m/s)",
-                            stop_sign_count_, approach_time_, approach_speed_);
-                change_state(SignalState::APPROACHING);
+                RCLCPP_WARN(get_logger(),
+                    "STOP SIGN #%d — tracking (no slowdown, wait for lost_sight)",
+                    stop_sign_count_);
+                change_state(SignalState::TRACKING_STOP);
                 return;
             }
             if (crosswalk_detected_) {
@@ -306,13 +345,45 @@ private:
             break;
         }
 
+        case SignalState::TRACKING_STOP: {
+            // Stop sign — ORIGINAL APPROACH (constant approach_speed crawl).
+            // Drops to approach_speed instantly on entry (chassis brakes
+            // physically), then crawls until either trigger fires.
+            // Stop triggers:
+            //   1. LOST_SIGHT — sign disappeared for >= lost_sight_time (2s)
+            //                   = robot already passed it.
+            //   2. MAX_TIME   — approach_time exhausted (safety upper bound).
+            // Hazards stay OFF here; only WAITING gets DIR_HAZARD.
+            auto now_pt = std::chrono::steady_clock::now();
+            double since_last_seen = std::chrono::duration<double>(
+                now_pt - stop_last_visible_).count();
+
+            bool lost_sight = (since_last_seen >= lost_sight_time_);
+            bool max_time   = (now_time >= approach_time_);
+
+            if (lost_sight || max_time) {
+                publish_stop();
+                const char* reason = lost_sight ? "LOST_SIGHT" : "MAX_TIME";
+                RCLCPP_WARN(get_logger(),
+                    "STOP sign trigger=%s — wait %.1fs (since_seen=%.1fs, t=%.1fs)",
+                    reason, wait_time_, since_last_seen, now_time);
+                change_state(SignalState::WAITING);
+            } else {
+                lane_follow_at(approach_speed_);  // constant slow crawl
+            }
+            break;
+        }
+
         case SignalState::APPROACHING: {
-            // Stop trigger 1: lost sight of the SPECIFIC sign we are tracking for
-            //   >= lost_sight_time (sign disappeared from frame = passed it).
-            //   Use the per-trigger timer so a neighboring crosswalk doesn't keep
-            //   the stop sign's timer alive (or vice versa).
-            // Stop trigger 2: max approach_time exceeded (safety bound only — the
-            //   nominal stop condition is lost_sight).
+            // Stop triggers (in priority order):
+            //   1. DISTANCE   — measured distance to sign/crosswalk <= target.
+            //                   Primary condition (reglamento: <= 30 cm).
+            //   2. LOST_SIGHT — sign disappeared from frame for >= lost_sight_time.
+            //                   Fallback when distance estimate is missing
+            //                   (e.g., crosswalk too close to ROI bottom edge).
+            //                   Per-trigger timer so a neighboring crosswalk
+            //                   doesn't keep the stop-sign timer alive.
+            //   3. MAX_TIME   — safety upper bound on crawl duration.
             auto now_pt = std::chrono::steady_clock::now();
             auto last_seen = (current_trigger_ == "STOP")
                 ? stop_last_visible_
@@ -320,19 +391,31 @@ private:
             double since_last_seen = std::chrono::duration<double>(
                 now_pt - last_seen).count();
 
+            // Distance trigger (primary)
+            float current_dist = (current_trigger_ == "STOP")
+                ? stop_distance_m_
+                : crosswalk_distance_m_;
+            double target_dist = (current_trigger_ == "STOP")
+                ? stop_distance_target_
+                : crosswalk_distance_target_;
+            bool dist_reached = (current_dist > 0.0f
+                                 && current_dist <= static_cast<float>(target_dist));
+
             bool lost_sight = (since_last_seen >= lost_sight_time_);
             bool max_time   = (now_time >= approach_time_);
 
-            if (lost_sight || max_time) {
+            if (dist_reached || lost_sight || max_time) {
                 publish_stop();
+                const char* reason = dist_reached ? "DISTANCE"
+                                    : (lost_sight ? "LOST_SIGHT" : "MAX_TIME");
                 RCLCPP_WARN(get_logger(),
-                    "Stopped at %s — waiting %.1fs (reason: %s, since_seen=%.1fs, t=%.1fs)",
-                    current_trigger_.c_str(), wait_time_,
-                    lost_sight ? "LOST_SIGHT" : "MAX_TIME",
-                    since_last_seen, now_time);
+                    "Stopped at %s — waiting %.1fs (reason: %s, dist=%.2f/%.2fm, "
+                    "since_seen=%.1fs, t=%.1fs)",
+                    current_trigger_.c_str(), wait_time_, reason,
+                    current_dist, target_dist, since_last_seen, now_time);
                 change_state(SignalState::WAITING);
             } else {
-                // Sign still visible (or very recent) — keep crawling
+                // Sign still visible and not yet within target — keep crawling
                 lane_follow_at(approach_speed_);
             }
             break;
@@ -466,6 +549,8 @@ private:
         approach_time_ = get_parameter("approach_time").as_double();
         approach_speed_ = get_parameter("approach_speed").as_double();
         lost_sight_time_ = get_parameter("lost_sight_time").as_double();
+        stop_distance_target_ = get_parameter("stop_distance_target").as_double();
+        crosswalk_distance_target_ = get_parameter("crosswalk_distance_target").as_double();
     }
 
     rcl_interfaces::msg::SetParametersResult on_param_change(
@@ -510,6 +595,8 @@ private:
             else if (n == "approach_time") approach_time_ = p.as_double();
             else if (n == "approach_speed") approach_speed_ = p.as_double();
             else if (n == "lost_sight_time") lost_sight_time_ = p.as_double();
+            else if (n == "stop_distance_target") stop_distance_target_ = p.as_double();
+            else if (n == "crosswalk_distance_target") crosswalk_distance_target_ = p.as_double();
             RCLCPP_INFO(get_logger(), "Param '%s' = %s", n.c_str(), p.value_to_string().c_str());
         }
         return result;
