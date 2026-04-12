@@ -41,7 +41,22 @@ target_link_libraries(yolo_engine
 )
 target_compile_features(yolo_engine PUBLIC cxx_std_17)
 
-# ---- Traffic Detector Node ----
+# ---- Crosswalk TensorRT Engine Library ----
+add_library(crosswalk_engine STATIC src/crosswalk_engine.cpp)
+target_include_directories(crosswalk_engine PUBLIC
+  include
+  ${CUDA_INCLUDE_DIRS}
+  ${TENSORRT_INCLUDE_DIR}
+  ${OpenCV_INCLUDE_DIRS}
+)
+target_link_libraries(crosswalk_engine
+  ${NVINFER_LIB}
+  ${CUDA_LIBRARIES}
+  ${OpenCV_LIBS}
+)
+target_compile_features(crosswalk_engine PUBLIC cxx_std_17)
+
+# ---- Traffic Detector Node (YOLO stop sign + Crosswalk DL) ----
 add_executable(traffic_detector src/traffic_detector.cpp)
 target_include_directories(traffic_detector PRIVATE
   include
@@ -50,6 +65,7 @@ target_include_directories(traffic_detector PRIVATE
 )
 target_link_libraries(traffic_detector
   yolo_engine
+  crosswalk_engine
   ${NVINFER_LIB}
   ${CUDA_LIBRARIES}
   ${OpenCV_LIBS}
@@ -61,10 +77,7 @@ ament_target_dependencies(traffic_detector
 install(TARGETS traffic_detector
   DESTINATION lib/${PROJECT_NAME})
 
-# ---- Crosswalk Detector Node (separate process — no TensorRT) ----
-# Bird-eye warp + CLAHE + frequency analysis on 128x128.
-# Replicates the bird-eye stage from image_subscriber_dl so the lane
-# node stays untouched. CPU-only, ~1ms per frame.
+# ---- Crosswalk Detector (classical fallback — kept for comparison) ----
 add_executable(crosswalk_detector src/crosswalk_detector.cpp)
 target_compile_features(crosswalk_detector PUBLIC cxx_std_17)
 ament_target_dependencies(crosswalk_detector

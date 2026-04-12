@@ -1,15 +1,16 @@
 # Lanzar Robot — Prueba 1: Señales de tránsito
 
-Pipeline: camara + **U-Net lane** (TensorRT) + **YOLO stop sign** (TensorRT) + **crosswalk** (classical CV) + MasterSignals (parada 5s).
+Pipeline: camara + **U-Net v4 lane** (TensorRT) + **YOLO stop sign** (TensorRT) + **crosswalk DL** (TensorRT) + MasterSignals (parada 5s).
 
 - YOLO: YOLOv8n pre-entrenado COCO, solo clase 11 (stop sign), ~3ms @ 320x320
-- Crosswalk: threshold blanco + row projection, 100% CPU
+- Crosswalk DL: TinyCrosswalkNet bbox regressor, ~0.15ms @ 128x128 bird-eye
 - MasterSignals: lane following + FSM parada 5 segundos
 
 ## Requisitos
 - Robot encendido, SSH: `jetson@192.168.0.187` (password: `yahboom`)
-- U-Net engine: `~/lane_model/unet_v3_lane_fp16.engine`
+- U-Net engine: `~/lane_model/unet_v4_lane_fp16.engine`
 - YOLO engine: `~/yolo_model/yolov8n_fp16.engine` (ver "Preparar YOLO" abajo)
+- Crosswalk engine: `~/crosswalk_model/crosswalk_fp16.engine` (ya generado)
 
 ---
 
@@ -38,7 +39,7 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
 
 ## Compilar y desplegar
 
-### Deploy traffic_detection (nuevo paquete):
+### Deploy traffic_detection (YOLO + crosswalk DL):
 ```bash
 # Crear directorio en Jetson
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
@@ -48,10 +49,13 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
 sshpass -p 'yahboom' scp -o StrictHostKeyChecking=no \
   /home/jose/APEX/yahboomcar_ros2_ws/yahboomcar_ws/src/traffic_detection/src/traffic_detector.cpp \
   /home/jose/APEX/yahboomcar_ros2_ws/yahboomcar_ws/src/traffic_detection/src/yolo_engine.cpp \
+  /home/jose/APEX/yahboomcar_ros2_ws/yahboomcar_ws/src/traffic_detection/src/crosswalk_engine.cpp \
+  /home/jose/APEX/yahboomcar_ros2_ws/yahboomcar_ws/src/traffic_detection/src/crosswalk_detector.cpp \
   jetson@192.168.0.187:/home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/src/traffic_detection/src/
 
 sshpass -p 'yahboom' scp -o StrictHostKeyChecking=no \
   /home/jose/APEX/yahboomcar_ros2_ws/yahboomcar_ws/src/traffic_detection/include/yolo_engine.hpp \
+  /home/jose/APEX/yahboomcar_ros2_ws/yahboomcar_ws/src/traffic_detection/include/crosswalk_engine.hpp \
   jetson@192.168.0.187:/home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/src/traffic_detection/include/
 
 sshpass -p 'yahboom' scp -o StrictHostKeyChecking=no \
@@ -81,12 +85,26 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "cd /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws && source /opt/ros/humble/setup.bash && colcon build --packages-select navigation_control --cmake-args -DCMAKE_BUILD_TYPE=Release"
 ```
 
+### Deploy lane_detection DL (si hay cambios):
+```bash
+sshpass -p 'yahboom' scp -o StrictHostKeyChecking=no \
+  /home/jose/APEX/yahboomcar_ros2_ws/yahboomcar_ws/src/lane_detection_dl/src/image_subscriber_dl.cpp \
+  /home/jose/APEX/yahboomcar_ros2_ws/yahboomcar_ws/src/lane_detection_dl/src/unet_engine.cpp \
+  jetson@192.168.0.187:/home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/src/lane_detection/src/
+sshpass -p 'yahboom' scp -o StrictHostKeyChecking=no \
+  /home/jose/APEX/yahboomcar_ros2_ws/yahboomcar_ws/src/lane_detection_dl/include/unet_engine.hpp \
+  jetson@192.168.0.187:/home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/src/lane_detection/include/
+
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
+  "cd /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws && source /opt/ros/humble/setup.bash && colcon build --packages-select lane_detection --cmake-args -DCMAKE_BUILD_TYPE=Release"
+```
+
 ---
 
 ## Paso 1: Matar todo lo anterior
 ```bash
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "pkill -9 -f '[n]avigation_with' || true; pkill -9 -f '[n]avigation_without' || true; pkill -9 -f '[i]mage_subscriber' || true; pkill -9 -f '[w]eb_video_server' || true; pkill -9 -f '[c]ontrol_tuning_server' || true; pkill -9 -f '[o]bstacle_avoidance_server' || true; pkill -9 -f '[s]ignals_server' || true; pkill -9 -f '[o]bject_detection' || true; pkill -9 -f '[m]aster_' || true; pkill -9 -f '[t]raffic_detector' || true; pkill -9 -f '[s]llidar' || true; pkill -9 -f '[a]scamera_node' || true; pkill -9 -f '[c]amera_app' || true; pkill -9 -f '[c]amera_watchdog' || true; pkill -9 -f '[a]ckman_watchdog' || true; pkill -9 -f '[r]un_ackman' || true; pkill -9 -f '[A]ckman_driver_A1' || true; pkill -9 -f '[r]un_direccionales' || true; pkill -9 -f '[d]ireccionales_node' || true; sleep 2; rm -f /dev/shm/fastrtps_* /dev/shm/sem.fastrtps_* 2>/dev/null; echo 'Todo limpio'"
+  "pkill -9 -f '[n]avigation_with' || true; pkill -9 -f '[n]avigation_without' || true; pkill -9 -f '[i]mage_subscriber' || true; pkill -9 -f '[w]eb_video_server' || true; pkill -9 -f '[c]ontrol_tuning_server' || true; pkill -9 -f '[o]bstacle_avoidance_server' || true; pkill -9 -f '[s]ignals_server' || true; pkill -9 -f '[o]bject_detection' || true; pkill -9 -f '[m]aster_' || true; pkill -9 -f '[t]raffic_detector' || true; pkill -9 -f '[c]rosswalk_detector' || true; pkill -9 -f '[s]llidar' || true; pkill -9 -f '[a]scamera_node' || true; pkill -9 -f '[c]amera_app' || true; pkill -9 -f '[c]amera_watchdog' || true; pkill -9 -f '[a]ckman_watchdog' || true; pkill -9 -f '[r]un_ackman' || true; pkill -9 -f '[A]ckman_driver_A1' || true; pkill -9 -f '[r]un_direccionales' || true; pkill -9 -f '[d]ireccionales_node' || true; sleep 2; rm -f /dev/shm/fastrtps_* /dev/shm/sem.fastrtps_* 2>/dev/null; echo 'Todo limpio'"
 ```
 
 ## Paso 2: Lanzar camara
@@ -104,21 +122,15 @@ Si falla, usar Level 1/2/3 de `lanzar_obstaculos_dl.md`.
 
 ## Paso 4: Lanzar pipeline Prueba 1
 ```bash
-# U-Net lane detection (processing ON desde inicio para que el web UI vea streams)
+# U-Net v4 lane detection (processing ON desde inicio)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run lane_detection image_subscriber_dl --ros-args -p engine_path:=/home/jetson/lane_model/unet_v3_lane_fp16.engine -p enable_web_view:=true -p headless:=true -p processing_enabled:=true' > /tmp/dl_lane.log 2>&1 &"
+  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run lane_detection image_subscriber_dl --ros-args -p engine_path:=/home/jetson/lane_model/unet_v4_lane_fp16.engine -p enable_web_view:=true -p headless:=true -p processing_enabled:=true' > /tmp/dl_lane.log 2>&1 &"
 
-# Traffic detector (YOLO stop sign only — crosswalk lives in crosswalk_detector)
+# Traffic detector (YOLO stop sign + crosswalk DL — both engines in one node)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run traffic_detection traffic_detector --ros-args -p yolo_engine_path:=/home/jetson/yolo_model/yolov8n_fp16.engine -p processing_enabled:=true -p enable_debug:=true' > /tmp/traffic.log 2>&1 &"
+  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run traffic_detection traffic_detector --ros-args -p yolo_engine_path:=/home/jetson/yolo_model/yolov8n_fp16.engine -p crosswalk_engine_path:=/home/jetson/crosswalk_model/crosswalk_fp16.engine -p processing_enabled:=true -p enable_debug:=true' > /tmp/traffic.log 2>&1 &"
 
-# Crosswalk detector (standalone, bird-eye 128x128 frequency analysis)
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run traffic_detection crosswalk_detector --ros-args -p processing_enabled:=true -p enable_debug:=true' > /tmp/crosswalk.log 2>&1 &"
-
-# MasterSignals — calibrated defaults are baked into the code; just gate motors.
-# Stop sign: TRACKING_STOP at constant approach_speed, no hazards, lost_sight 2s
-# Crosswalk: APPROACHING crawl, distance trigger 0.12m
+# MasterSignals — calibrated defaults baked in; gate motors.
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run navigation_control master_signals --ros-args -p enabled:=false -p motors_armed:=false' > /tmp/master.log 2>&1 &"
 
@@ -167,11 +179,11 @@ sleep 8 && sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0
 ```
 Debe mostrar:
 ```
-/line_detection
-/traffic_detector
+/line_detection          ← U-Net DL v4 (image_subscriber_dl)
+/traffic_detector        ← YOLO stop sign + crosswalk DL (single node)
 /master_control
 ```
-Y topics `/traffic/stop_sign`, `/traffic/crosswalk`, `/traffic/event`.
+Y topics `/traffic/stop_sign`, `/traffic/crosswalk`, `/traffic/event`, `/traffic/crosswalk_distance`, `/traffic/stop_distance`.
 
 ## Paso 6: Activar (START)
 ```bash
@@ -199,13 +211,9 @@ Valores: 0=nada, 1=stop sign, 2=crosswalk.
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "source /opt/ros/humble/setup.bash && ros2 param set /traffic_detector yolo_conf_thresh 0.3"
 
-# Ajustar threshold blanco para crosswalk
+# Ajustar confianza del crosswalk DL
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "source /opt/ros/humble/setup.bash && ros2 param set /traffic_detector white_thresh 150"
-
-# Ajustar ROI del crosswalk
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "source /opt/ros/humble/setup.bash && ros2 param set /traffic_detector crosswalk_roi_top_pct 50"
+  "source /opt/ros/humble/setup.bash && ros2 param set /traffic_detector crosswalk_conf_thresh 0.4"
 
 # Cambiar tiempo de espera
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
@@ -215,15 +223,11 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "source /opt/ros/humble/setup.bash && ros2 param set /master_control clockwise false"
 
-# Calibrar geometria de la camara (distancia al cruce/senal)
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "source /opt/ros/humble/setup.bash && ros2 param set /traffic_detector camera_height_m 0.12 && ros2 param set /traffic_detector camera_pitch_deg 12.0 && ros2 param set /traffic_detector camera_fov_v_deg 50.0"
-
 # Ajustar distancia de parada (reglamento: ≤30 cm)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "source /opt/ros/humble/setup.bash && ros2 param set /master_control crosswalk_distance_target 0.28 && ros2 param set /master_control stop_distance_target 0.32"
 
-# Ver distancia en vivo (m, -1 si no hay deteccion)
+# Ver distancia crosswalk en vivo (m, -1 si no hay deteccion)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "source /opt/ros/humble/setup.bash && timeout 5 ros2 topic echo /traffic/crosswalk_distance --field data"
 ```
@@ -240,4 +244,44 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
 ```bash
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "pkill -9 -f '[i]mage_subscriber' || true; pkill -9 -f '[t]raffic_detector' || true; pkill -9 -f '[m]aster_' || true; pkill -9 -f '[s]ignals_server' || true; pkill -9 -f '[c]amera_watchdog' || true; pkill -9 -f '[a]ckman_watchdog' || true; pkill -9 -f '[r]un_ackman' || true; pkill -9 -f '[A]ckman_driver_A1' || true; pkill -9 -f '[r]un_direccionales' || true; pkill -9 -f '[d]ireccionales_node' || true; sleep 2; echo 'Pipeline P1 detenido'"
+```
+
+---
+
+## Re-exportar modelo crosswalk (si re-entrenaste)
+```bash
+# Copiar ONNX desde WSL
+sshpass -p 'yahboom' scp -o StrictHostKeyChecking=no \
+  /home/jose/APEX/crosswalk_training/models/crosswalk_detector.onnx \
+  /home/jose/APEX/crosswalk_training/models/crosswalk_detector.onnx.data \
+  jetson@192.168.0.187:~/crosswalk_model/
+
+# Convertir a TensorRT en el Jetson (~30s)
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
+  "/usr/src/tensorrt/bin/trtexec --onnx=/home/jetson/crosswalk_model/crosswalk_detector.onnx --saveEngine=/home/jetson/crosswalk_model/crosswalk_fp16.engine --fp16"
+```
+
+## Re-exportar modelo lane U-Net (si re-entrenaste)
+```bash
+sshpass -p 'yahboom' scp -o StrictHostKeyChecking=no \
+  /home/jose/APEX/unet_training/models/v4/output/unet_v4_lane.onnx \
+  /home/jose/APEX/unet_training/models/v4/output/unet_v4_lane.onnx.data \
+  jetson@192.168.0.187:~/lane_model/
+
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
+  "/usr/src/tensorrt/bin/trtexec --onnx=/home/jetson/lane_model/unet_v4_lane.onnx --saveEngine=/home/jetson/lane_model/unet_v4_lane_fp16.engine --fp16"
+```
+
+## Volver al crosswalk clásico (fallback)
+Si el DL no funciona bien, lanzar el detector clásico standalone:
+```bash
+# Matar traffic_detector y relanzar SIN crosswalk engine
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
+  "pkill -9 -f '[t]raffic_detector' || true; sleep 2"
+
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
+  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run traffic_detection traffic_detector --ros-args -p yolo_engine_path:=/home/jetson/yolo_model/yolov8n_fp16.engine -p processing_enabled:=true -p enable_debug:=true' > /tmp/traffic.log 2>&1 &"
+
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
+  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run traffic_detection crosswalk_detector --ros-args -p processing_enabled:=true -p enable_debug:=true' > /tmp/crosswalk.log 2>&1 &"
 ```
