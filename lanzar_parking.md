@@ -50,19 +50,26 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
 ```
 Esto lanza: lane_detection + object_detection_pcl + master_parking + parking_server (8085) + camera_watchdog.
 
-## Paso 6b: Verificar/lanzar driver del chasis
+## Paso 6b: Lanzar driver del chasis con auto-restart
 
-El driver `Ackman_driver_A1` **NO arranca solo al boot**. Hay que lanzarlo manualmente. Verificar primero si ya esta corriendo:
+El driver `Ackman_driver_A1` **NO arranca solo al boot** y a veces se queda mudo (MCU lockup, DDS stall, etc.). Lanzar el wrapper (auto-restart) + watchdog (detecta mudez y reinicia):
 ```bash
+# Wrapper: relanza Ackman_driver_A1 si sale (crash o kill)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
+  "pkill -9 -f '[r]un_ackman' || true; pkill -9 -f '[A]ckman_driver_A1' || true; sleep 2; setsid /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/navigation_control/share/navigation_control/scripts/run_ackman.sh > /tmp/ackman.log 2>&1 < /dev/null &"
+
+# Watchdog: vigila /vel_raw, mata el driver si no publica (el wrapper relanza)
+sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
+  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && python3 /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/navigation_control/share/navigation_control/scripts/ackman_watchdog.py' > /tmp/ackman_watchdog.log 2>&1 &"
+```
+Verificar (debe mostrar ~10 Hz):
+```bash
+sleep 6 && sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "source /opt/ros/humble/setup.bash && timeout 4 ros2 topic hz /vel_raw 2>&1 | head -2"
 ```
-Debe mostrar `average rate: ~10`. Si dice "does not appear to be published", lanzar:
-```bash
-sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "pkill -9 -f '[A]ckman'; sleep 2; nohup bash -c 'export ROBOT_TYPE=A1 RPLIDAR_TYPE=c1 CAMERA_TYPE=nuwa INIT_SERVO_S1=90 INIT_SERVO_S2=30 && source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && exec python3 -u /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/yahboomcar_bringup/lib/yahboomcar_bringup/Ackman_driver_A1' > /tmp/ackman.log 2>&1 &"
-```
 > **OJO**: NO usar `ros2 launch yahboomcar_ctrl yahboomcar_joy_launch.py` desde SSH (env vars de `~/.bashrc` no se cargan, mata `yahboom_joy_A1`). NO exportar `ROS_DOMAIN_ID=62` (los demas nodos del pipeline corren en domain 0). Detalles en `lanzar_obstaculos_dl.md` Paso 6b.
+>
+> **Auto-recovery**: `run_ackman.sh` es el padre (setsid). Cuando el driver muere o el watchdog lo mata, el wrapper lo relanza a los 2s. Si el MCU quedo fisicamente bloqueado (raro), apagar/encender el robot manualmente.
 
 ## Paso 7: Verificar nodos (~8s)
 ```bash
