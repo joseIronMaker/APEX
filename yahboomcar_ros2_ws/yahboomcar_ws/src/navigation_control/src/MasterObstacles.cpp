@@ -128,6 +128,7 @@ private:
     double lane_change_time_;   // seconds of open-loop steering per lane change
     double lane_change_steer_;  // angular vel during open-loop (rad/s, positive=left)
     double return_lane_change_time_; // seconds of open-loop steering for RETURNING (separate from PASSING)
+    double return_lane_change_steer_; // angular vel for RETURNING (separate from PASSING)
     double post_pass_delay_;    // seconds to keep driving after detecting obstacle passed
 
 public:
@@ -150,9 +151,10 @@ public:
         this->declare_parameter("stop_dist", 0.6);
         this->declare_parameter("clear_dist", 0.65);
         this->declare_parameter("min_pass_time", 7.0);
-        this->declare_parameter("lane_change_time", 3.25);
-        this->declare_parameter("lane_change_steer", 0.4);
-        this->declare_parameter("return_lane_change_time", 3.0);
+        this->declare_parameter("lane_change_time", 2.0);
+        this->declare_parameter("lane_change_steer", 0.5);
+        this->declare_parameter("return_lane_change_time", 2.5);
+        this->declare_parameter("return_lane_change_steer", 0.4);
         this->declare_parameter("post_pass_delay", 1.0);
 
         load_params();
@@ -243,6 +245,7 @@ private:
         lane_change_time_ = this->get_parameter("lane_change_time").as_double();
         lane_change_steer_ = this->get_parameter("lane_change_steer").as_double();
         return_lane_change_time_ = this->get_parameter("return_lane_change_time").as_double();
+        return_lane_change_steer_ = this->get_parameter("return_lane_change_steer").as_double();
         post_pass_delay_ = this->get_parameter("post_pass_delay").as_double();
     }
 
@@ -298,6 +301,7 @@ private:
             else if (name == "lane_change_time") lane_change_time_ = p.as_double();
             else if (name == "lane_change_steer") lane_change_steer_ = p.as_double();
             else if (name == "return_lane_change_time") return_lane_change_time_ = p.as_double();
+            else if (name == "return_lane_change_steer") return_lane_change_steer_ = p.as_double();
             else if (name == "post_pass_delay") post_pass_delay_ = p.as_double();
 
             RCLCPP_INFO(this->get_logger(), "Param '%s' = %s",
@@ -615,7 +619,7 @@ private:
         if (drive_state_ == DriveState::PASSING && !lc_complete_) {
             // Steer toward pass lane: CW=left(+), CCW=right(-)
             geometry_msgs::msg::Twist twist;
-            twist.linear.x = max_speed_ * 0.5;
+            twist.linear.x = max_speed_;
             twist.angular.z = (clockwise_ ? 1.0 : -1.0) * lane_change_steer_;
             cmd_vel_pub_->publish(twist);
             auto now = std::chrono::steady_clock::now();
@@ -640,8 +644,8 @@ private:
         if (drive_state_ == DriveState::RETURNING && t < return_lane_change_time_) {
             // Steer back to home lane: CW=right(-), CCW=left(+)
             geometry_msgs::msg::Twist twist;
-            twist.linear.x = max_speed_ * 0.5;
-            twist.angular.z = (clockwise_ ? -1.0 : 1.0) * lane_change_steer_;
+            twist.linear.x = 0.20;
+            twist.angular.z = (clockwise_ ? -1.0 : 1.0) * return_lane_change_steer_;
             cmd_vel_pub_->publish(twist);
             log_control(t, twist.angular.z, twist.linear.x);
             return;
