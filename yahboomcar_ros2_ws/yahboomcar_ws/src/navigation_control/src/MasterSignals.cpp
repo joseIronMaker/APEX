@@ -411,8 +411,12 @@ private:
                     "STOP sign trigger=%s — wait %.1fs (since_seen=%.1fs, t=%.1fs)",
                     reason, wait_time_, since_last_seen, now_time);
                 change_state(SignalState::WAITING);
+            } else if (since_last_seen > 0.3) {
+                // Sign gone briefly — crawl (blind phase before lost_sight)
+                lane_follow_at(approach_speed_);
             } else {
-                lane_follow_at(approach_speed_);  // constant slow crawl
+                // Sign still visible — keep normal speed, don't crawl from far
+                lane_follow();
             }
             break;
         }
