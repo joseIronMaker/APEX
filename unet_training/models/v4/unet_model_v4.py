@@ -9,6 +9,12 @@ Changes over v3:
   4. DropBlock (structured dropout) in bottleneck + dec4
   5. Auxiliary distance-transform regression head (training only)
 
+Shared by V4 and V4.1 — same architecture (1.99M params, 1.988M inference).
+The only difference between V4 and V4.1 is the loss weights used during
+training (see train_unet_v4.py). Trained weights are in:
+  V4:   output/unet_v4_best.pth         (FT=0.4, clDice=0.2)
+  V4.1: output_v41/unet_v4_best.pth     (FT=0.5, clDice=0.1, recommended)
+
 Inference output is identical to v3 (1 tensor: 3x128x128), so the ONNX is
 drop-in compatible with unet_inference_node.py. The distance head is
 inactive in eval mode and gets pruned by the ONNX exporter.

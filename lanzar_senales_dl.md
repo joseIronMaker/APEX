@@ -8,7 +8,7 @@ Pipeline: camara + **U-Net v4 lane** (TensorRT) + **YOLO stop sign** (TensorRT) 
 
 ## Requisitos
 - Robot encendido, SSH: `jetson@192.168.0.187` (password: `yahboom`)
-- U-Net engine: `~/lane_model/unet_v4_lane_fp16.engine`
+- U-Net engine: `~/lane_model/unet_v41_lane_fp16.engine`
 - YOLO engine: `~/yolo_model/yolov8n_fp16.engine` (ver "Preparar YOLO" abajo)
 - Crosswalk engine: `~/crosswalk_model/crosswalk_fp16.engine` (ya generado)
 
@@ -124,7 +124,7 @@ Si falla, usar Level 1/2/3 de `lanzar_obstaculos_dl.md`.
 ```bash
 # U-Net v4 lane detection (processing ON desde inicio)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run lane_detection image_subscriber_dl --ros-args -p engine_path:=/home/jetson/lane_model/unet_v4_lane_fp16.engine -p enable_web_view:=true -p headless:=true -p processing_enabled:=true' > /tmp/dl_lane.log 2>&1 &"
+  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run lane_detection image_subscriber_dl --ros-args -p engine_path:=/home/jetson/lane_model/unet_v41_lane_fp16.engine -p enable_web_view:=true -p headless:=true -p processing_enabled:=true' > /tmp/dl_lane.log 2>&1 &"
 
 # Traffic detector (YOLO stop sign + crosswalk DL — both engines in one node)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
@@ -269,7 +269,7 @@ sshpass -p 'yahboom' scp -o StrictHostKeyChecking=no \
   jetson@192.168.0.187:~/lane_model/
 
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "/usr/src/tensorrt/bin/trtexec --onnx=/home/jetson/lane_model/unet_v4_lane.onnx --saveEngine=/home/jetson/lane_model/unet_v4_lane_fp16.engine --fp16"
+  "/usr/src/tensorrt/bin/trtexec --onnx=/home/jetson/lane_model/unet_v4_lane.onnx --saveEngine=/home/jetson/lane_model/unet_v41_lane_fp16.engine --fp16"
 ```
 
 ## Volver al crosswalk clásico (fallback)

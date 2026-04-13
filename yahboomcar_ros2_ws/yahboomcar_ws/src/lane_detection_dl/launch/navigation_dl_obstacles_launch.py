@@ -11,7 +11,7 @@ Prerequisites:
   - Camera must be running (ros2 launch yahboomcar_depth camera_app.launch.py)
   - LiDAR must be running (ros2 launch sllidar_ros2 sllidar_c1_launch.py)
   - Chassis driver must be running
-  - TensorRT engine at engine_path (default: ~/lane_model/unet_lane_fp16.engine)
+  - TensorRT engine at engine_path (default: ~/lane_model/unet_v41_lane_fp16.engine)
 """
 
 from launch import LaunchDescription
@@ -27,7 +27,7 @@ def generate_launch_description():
     enable_web_view = LaunchConfiguration('web', default='true')
     headless = LaunchConfiguration('headless', default='true')
     engine_path = LaunchConfiguration('engine_path',
-        default=os.path.expanduser('~/lane_model/unet_lane_fp16.engine'))
+        default=os.path.expanduser('~/lane_model/unet_v41_lane_fp16.engine'))
 
     ctrl_pkg_dir = get_package_share_directory('navigation_control')
     dl_scripts_dir = os.path.join(
@@ -46,7 +46,7 @@ def generate_launch_description():
         DeclareLaunchArgument('headless', default_value='true',
             description='Run without GUI windows'),
         DeclareLaunchArgument('engine_path',
-            default_value=os.path.expanduser('~/lane_model/unet_lane_fp16.engine'),
+            default_value=os.path.expanduser('~/lane_model/unet_v41_lane_fp16.engine'),
             description='Path to U-Net TensorRT engine'),
 
         # --- Perception: U-Net Lane detection (Python + TensorRT) ---

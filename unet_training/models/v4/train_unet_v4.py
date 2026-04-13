@@ -6,13 +6,37 @@ Changes over v3 training:
   1. Composite loss: Focal Tversky + CE + clDice + Lovasz-Softmax
   2. Auxiliary distance-transform L1 regression (learns geometry, not pixels)
   3. EMA of weights (decay=0.999) — smoother, better-generalizing model at eval
-  4. Distance transform target computed per-sample in the Dataset (scipy EDT)
+  4. Distance transform target computed per-sample in the Dataset (cv2 EDT)
   5. Validation and best-model tracking run on the EMA copy
   6. ONNX export from the EMA copy (distance head pruned via eval mode)
+  7. Loss weights configurable via CLI (--ft_w, --ce_w, --cld_w, --lov_w)
+
+Trained variants (same architecture, different loss weights):
+  V4:   --ft_w 0.4 --cld_w 0.2  → output/           mean_IoU=0.7544
+  V4.1: --ft_w 0.5 --cld_w 0.1  → output_v41/       mean_IoU=0.7568
+
+  V4.1 trains with more pixel-precision emphasis (higher FT) and less
+  topology pressure (lower clDice). Result: thinner, more accurate lines
+  with slightly better generalization (+0.003 IoU, -28% train-val gap).
+  Both use the same model architecture (unet_model_v4.py, 1.99M params).
 
 Usage:
+  # V4 (original weights):
   python3 train_unet_v4.py --data_dir ~/unet_training/data
-  python3 train_unet_v4.py --epochs 100 --batch 16
+
+  # V4.1 (rebalanced — recommended):
+  python3 train_unet_v4.py --ft_w 0.5 --cld_w 0.1 \
+      --output_dir ~/unet_training/models/v4/output_v41
+
+Evaluation (V3 vs V4 vs V4.1 on same val, seed=42, 38610 imgs):
+  Slice         V3      V4     V4.1
+  Normal/clean  0.737   0.667  0.670   ← V3 wins (trained only on clean)
+  Extreme       0.563   0.656  0.659   ← V4.1 wins (+9.6% over V3)
+  ALL           0.684   0.664  0.667
+  Consistency   0.181   0.010  0.011   ← V4/V4.1 are 17x more stable
+
+  V4.1 is recommended for deploy: best overall balance of precision,
+  robustness, and generalization. V3 still wins on clean-only conditions.
 """
 
 import os
@@ -358,7 +382,9 @@ def train(args):
 
     ce_weights = torch.tensor([0.05, 1.0, 1.0], device=device)
     criterion = V4CompositeLoss(ce_weights,
-                                ce_w=0.3, ft_w=0.4, cld_w=0.2, lov_w=0.1)
+                                ce_w=args.ce_w, ft_w=args.ft_w,
+                                cld_w=args.cld_w, lov_w=args.lov_w)
+    print(f'Loss weights: FT={args.ft_w} CE={args.ce_w} clDice={args.cld_w} Lovász={args.lov_w}')
 
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=5e-3)
     scheduler = CosineWarmupScheduler(optimizer, warmup_epochs=5, total_epochs=args.epochs)
@@ -509,6 +535,10 @@ def main():
     parser.add_argument('--workers',   type=int,   default=4)
     parser.add_argument('--ema_decay', type=float, default=0.999)
     parser.add_argument('--dist_weight', type=float, default=0.1)
+    parser.add_argument('--ft_w',   type=float, default=0.4)
+    parser.add_argument('--ce_w',   type=float, default=0.3)
+    parser.add_argument('--cld_w',  type=float, default=0.2)
+    parser.add_argument('--lov_w',  type=float, default=0.1)
     parser.add_argument('--amp', action='store_true', default=True, help='Mixed precision (FP16) training')
     parser.add_argument('--no_amp', dest='amp', action='store_false', help='Disable mixed precision')
     parser.add_argument('--no_trt', action='store_true', help='Skip TensorRT export')

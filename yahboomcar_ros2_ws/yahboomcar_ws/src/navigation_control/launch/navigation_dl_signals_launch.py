@@ -24,7 +24,7 @@ def generate_launch_description():
     enable_web_view = LaunchConfiguration('web', default='true')
     headless = LaunchConfiguration('headless', default='true')
     unet_engine = LaunchConfiguration('unet_engine',
-        default=os.path.expanduser('~/lane_model/unet_v3_lane_fp16.engine'))
+        default=os.path.expanduser('~/lane_model/unet_v41_lane_fp16.engine'))
     yolo_engine = LaunchConfiguration('yolo_engine',
         default=os.path.expanduser('~/yolo_model/yolov8n_fp16.engine'))
 
@@ -39,7 +39,7 @@ def generate_launch_description():
         DeclareLaunchArgument('web', default_value='true'),
         DeclareLaunchArgument('headless', default_value='true'),
         DeclareLaunchArgument('unet_engine',
-            default_value=os.path.expanduser('~/lane_model/unet_v3_lane_fp16.engine')),
+            default_value=os.path.expanduser('~/lane_model/unet_v41_lane_fp16.engine')),
         DeclareLaunchArgument('yolo_engine',
             default_value=os.path.expanduser('~/yolo_model/yolov8n_fp16.engine')),
 

@@ -42,12 +42,13 @@ def generate_launch_description():
         DeclareLaunchArgument('headless', default_value='true',
             description='Run without GUI windows'),
 
-        # --- Perception: Lane detection (U-Net DL) ---
+        # --- Perception: Lane detection (U-Net DL v4.1) ---
         Node(
             package='lane_detection',
             executable='image_subscriber_dl',
             name='line_detection',
             parameters=[{
+                'engine_path': '/home/jetson/lane_model/unet_v41_lane_fp16.engine',
                 'enable_web_view': enable_web_view,
                 'headless': headless,
             }],
