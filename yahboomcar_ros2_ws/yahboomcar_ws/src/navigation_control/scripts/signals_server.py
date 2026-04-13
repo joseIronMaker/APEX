@@ -229,33 +229,33 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   </div>
 
   <div class="param-group">
-    <label>Sign Min Area % <span class="val" id="v_sign_min_area_pct">0.60</span></label>
+    <label>Sign Min Area % <span class="val" id="v_sign_min_area_pct">0.37</span></label>
     <div class="slider-row">
-      <input type="range" id="sign_min_area_pct" min="0.1" max="3.0" step="0.05" value="0.60"
+      <input type="range" id="sign_min_area_pct" min="0.1" max="3.0" step="0.05" value="0.37"
              oninput="setParam('traffic',this,'sign_min_area_pct')">
-      <input type="number" id="n_sign_min_area_pct" min="0.1" max="3.0" step="0.01" value="0.60"
+      <input type="number" id="n_sign_min_area_pct" min="0.1" max="3.0" step="0.01" value="0.37"
              onchange="syncParam('traffic','sign_min_area_pct',this.value)">
     </div>
     <div class="hint">% minimo de area del bbox YOLO (bajar = detecta mas lejos / mas chico)</div>
   </div>
 
   <div class="param-group">
-    <label>Lost Sight Time (s) <span class="val" id="v_lost_sight_time">1.50</span></label>
+    <label>Lost Sight Time (s) <span class="val" id="v_lost_sight_time">3.50</span></label>
     <div class="slider-row">
-      <input type="range" id="lost_sight_time" min="0.3" max="4.0" step="0.1" value="1.50"
+      <input type="range" id="lost_sight_time" min="0.3" max="5.0" step="0.1" value="4.25"
              oninput="setParam('master',this,'lost_sight_time')">
-      <input type="number" id="n_lost_sight_time" min="0.3" max="4.0" step="0.1" value="1.50"
+      <input type="number" id="n_lost_sight_time" min="0.3" max="5.0" step="0.1" value="4.25"
              onchange="syncParam('master','lost_sight_time',this.value)">
     </div>
     <div class="hint">Sin ver la senal por X seg en APPROACHING -> stop YA (la pasaste)</div>
   </div>
 
   <div class="param-group">
-    <label>Crosswalk Distance Target (m) <span class="val" id="v_crosswalk_distance_target">0.07</span></label>
+    <label>Crosswalk Distance Target (m) <span class="val" id="v_crosswalk_distance_target">0.10</span></label>
     <div class="slider-row">
-      <input type="range" id="crosswalk_distance_target" min="0.03" max="0.50" step="0.01" value="0.07"
+      <input type="range" id="crosswalk_distance_target" min="0.03" max="0.50" step="0.01" value="0.10"
              oninput="setParam('master',this,'crosswalk_distance_target')">
-      <input type="number" id="n_crosswalk_distance_target" min="0.03" max="0.50" step="0.01" value="0.07"
+      <input type="number" id="n_crosswalk_distance_target" min="0.03" max="0.50" step="0.01" value="0.10"
              onchange="syncParam('master','crosswalk_distance_target',this.value)">
     </div>
     <div class="hint">Distancia (m) a la que se dispara el STOP en cebra. Mas bajo = mas cerca del cruce</div>

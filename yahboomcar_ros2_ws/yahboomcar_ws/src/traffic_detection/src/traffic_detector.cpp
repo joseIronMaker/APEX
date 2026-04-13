@@ -63,7 +63,7 @@ public:
         declare_parameter<std::string>("yolo_engine_path", "");
         declare_parameter("yolo_conf_thresh", 0.15);
         declare_parameter("yolo_nms_thresh", 0.45);
-        declare_parameter("sign_min_area_pct", 0.60);
+        declare_parameter("sign_min_area_pct", 0.37);
         declare_parameter("sign_confirm_frames", 2);
         declare_parameter("sign_confirm_window", 3);
 
@@ -541,7 +541,7 @@ private:
     // --- YOLO params ---
     float yolo_conf_thresh_ = 0.15f;
     float yolo_nms_thresh_ = 0.45f;
-    float sign_min_area_pct_ = 0.6f;
+    float sign_min_area_pct_ = 0.37f;
     int sign_confirm_frames_ = 2;
     int sign_confirm_window_ = 3;
     std::vector<YoloDetection> last_detections_;

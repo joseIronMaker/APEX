@@ -137,8 +137,8 @@ private:
     double resume_ramp_;      // seconds to ramp back to full speed
     double approach_time_;    // MAX seconds to crawl forward (safety bound)
     double approach_speed_;   // speed during approach (slow crawl)
-    double lost_sight_time_;  // seconds without seeing sign before forcing stop
-                              // (sign disappeared = passed it = stop NOW)
+    double lost_sight_time_;       // stop sign: seconds without seeing before stop
+    double cross_lost_sight_time_; // crosswalk: same but shorter (ground marking)
     double stop_distance_target_;       // m — kept for API compat (unused by stop sign FSM now)
     double crosswalk_distance_target_;  // m — stop when crosswalk closer than this
 
@@ -169,14 +169,15 @@ public:
         declare_parameter("approach_time", 10.0);   // MAX seconds crawling (safety
                                                     // upper bound only — nominal
                                                     // stop is lost_sight_time)
-        declare_parameter("approach_speed", 0.10);  // m/s during approach (calibrated)
-        declare_parameter("lost_sight_time", 1.5);  // sec without sign = passed it
+        declare_parameter("approach_speed", 0.20);  // m/s during approach
+        declare_parameter("lost_sight_time", 2.25);      // stop sign: 2.25s * 0.20 m/s = 0.45m blind travel
+        declare_parameter("cross_lost_sight_time", 1.5); // crosswalk: ground marking disappears sooner
 
         // Distance triggers (per reglamento Prueba 1: stop within 30cm)
         // stop_distance_target unused now (stop sign uses constant-crawl FSM)
         // but kept declared for API compatibility.
         declare_parameter("stop_distance_target", 0.30);
-        declare_parameter("crosswalk_distance_target", 0.07);  // halved: robot was stopping too far back
+        declare_parameter("crosswalk_distance_target", 0.10);  // tuned: stop just before crosswalk center
 
         load_params();
 
@@ -443,7 +444,9 @@ private:
             bool dist_reached = (current_dist > 0.0f
                                  && current_dist <= static_cast<float>(target_dist));
 
-            bool lost_sight = (since_last_seen >= lost_sight_time_);
+            double ls_time = (current_trigger_ == "STOP")
+                ? lost_sight_time_ : cross_lost_sight_time_;
+            bool lost_sight = (since_last_seen >= ls_time);
             bool max_time   = (now_time >= approach_time_);
 
             if (dist_reached || lost_sight || max_time) {
@@ -630,6 +633,7 @@ private:
         approach_time_ = get_parameter("approach_time").as_double();
         approach_speed_ = get_parameter("approach_speed").as_double();
         lost_sight_time_ = get_parameter("lost_sight_time").as_double();
+        cross_lost_sight_time_ = get_parameter("cross_lost_sight_time").as_double();
         stop_distance_target_ = get_parameter("stop_distance_target").as_double();
         crosswalk_distance_target_ = get_parameter("crosswalk_distance_target").as_double();
     }
@@ -676,6 +680,7 @@ private:
             else if (n == "approach_time") approach_time_ = p.as_double();
             else if (n == "approach_speed") approach_speed_ = p.as_double();
             else if (n == "lost_sight_time") lost_sight_time_ = p.as_double();
+            else if (n == "cross_lost_sight_time") cross_lost_sight_time_ = p.as_double();
             else if (n == "stop_distance_target") stop_distance_target_ = p.as_double();
             else if (n == "crosswalk_distance_target") crosswalk_distance_target_ = p.as_double();
             RCLCPP_INFO(get_logger(), "Param '%s' = %s", n.c_str(), p.value_to_string().c_str());
