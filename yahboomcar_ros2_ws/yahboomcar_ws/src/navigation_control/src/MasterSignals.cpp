@@ -170,8 +170,8 @@ public:
                                                     // upper bound only — nominal
                                                     // stop is lost_sight_time)
         declare_parameter("approach_speed", 0.20);  // m/s during approach
-        declare_parameter("lost_sight_time", 2.25);      // stop sign: 2.25s * 0.20 m/s = 0.45m blind travel
-        declare_parameter("cross_lost_sight_time", 1.5); // crosswalk: ground marking disappears sooner
+        declare_parameter("lost_sight_time", 2.0);        // stop sign: 2.0s * 0.20 m/s = 0.40m blind travel
+        declare_parameter("cross_lost_sight_time", 0.75); // crosswalk: ground marking disappears sooner
 
         // Distance triggers (per reglamento Prueba 1: stop within 30cm)
         // stop_distance_target unused now (stop sign uses constant-crawl FSM)
