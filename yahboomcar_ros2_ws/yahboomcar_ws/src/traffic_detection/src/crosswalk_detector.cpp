@@ -83,7 +83,7 @@ public:
         // --- Distance calibration (linear in bird-eye y) ---
         // y=0 (top) = far, y=BIRDEYE_SIZE-1 (bottom) = near
         declare_parameter("dist_top_m", 0.60);
-        declare_parameter("dist_bot_m", 0.10);
+        declare_parameter("dist_bot_m", 0.03);
 
         load_params();
 
@@ -429,7 +429,7 @@ private:
     int confirm_window_ = 5;
     int confirm_frames_ = 3;
     double dist_top_m_ = 0.60;
-    double dist_bot_m_ = 0.10;
+    double dist_bot_m_ = 0.03;
 };
 
 int main(int argc, char** argv) {

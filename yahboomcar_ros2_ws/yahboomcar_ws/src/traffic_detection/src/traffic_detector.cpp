@@ -63,16 +63,16 @@ public:
         declare_parameter<std::string>("yolo_engine_path", "");
         declare_parameter("yolo_conf_thresh", 0.15);
         declare_parameter("yolo_nms_thresh", 0.45);
-        declare_parameter("sign_min_area_pct", 0.30);
-        declare_parameter("sign_confirm_frames", 3);
-        declare_parameter("sign_confirm_window", 5);
+        declare_parameter("sign_min_area_pct", 0.60);
+        declare_parameter("sign_confirm_frames", 2);
+        declare_parameter("sign_confirm_window", 3);
 
         // --- Crosswalk DL ---
         declare_parameter<std::string>("crosswalk_engine_path", "");
         declare_parameter("crosswalk_conf_thresh", 0.5);
         declare_parameter("crosswalk_trigger_dist", 0.25);  // only fire when closer than this (m)
-        declare_parameter("cross_confirm_frames", 3);
-        declare_parameter("cross_confirm_window", 5);
+        declare_parameter("cross_confirm_frames", 1);
+        declare_parameter("cross_confirm_window", 1);
 
         // --- Bird-eye perspective (must match lane node) ---
         declare_parameter("persp_top_left_pct", 16);
@@ -84,7 +84,7 @@ public:
 
         // --- Crosswalk distance (linear in bird-eye y) ---
         declare_parameter("dist_top_m", 0.60);
-        declare_parameter("dist_bot_m", 0.10);
+        declare_parameter("dist_bot_m", 0.03);
 
         // --- Distance estimation camera geometry (stop sign) ---
         declare_parameter("camera_height_m", 0.12);
@@ -219,13 +219,13 @@ private:
             cross_result = crosswalk_engine_.infer(gray_128_);
             bool conf_ok = (cross_result.confidence >= crosswalk_conf_thresh_);
 
-            // Distance from bbox bottom (closest point of crosswalk)
-            // Always compute for debug/logging, even if not yet triggering
+            // Distance from bbox CENTER (middle of crosswalk).
+            // The center is where the robot should stop — at or just
+            // past the midpoint of the cebra, not the nearest edge.
             if (conf_ok) {
-                float bbox_bot_y = (cross_result.cy + cross_result.h / 2.0f);
-                bbox_bot_y = std::clamp(bbox_bot_y, 0.0f, 1.0f);
+                float bbox_cy = std::clamp(cross_result.cy, 0.0f, 1.0f);
                 cross_dist = static_cast<float>(
-                    dist_top_m_ + bbox_bot_y * (dist_bot_m_ - dist_top_m_));
+                    dist_top_m_ + bbox_cy * (dist_bot_m_ - dist_top_m_));
             }
 
             // Distance gate: only fire crosswalk when close enough.
@@ -541,16 +541,16 @@ private:
     // --- YOLO params ---
     float yolo_conf_thresh_ = 0.15f;
     float yolo_nms_thresh_ = 0.45f;
-    float sign_min_area_pct_ = 0.3f;
-    int sign_confirm_frames_ = 3;
-    int sign_confirm_window_ = 5;
+    float sign_min_area_pct_ = 0.6f;
+    int sign_confirm_frames_ = 2;
+    int sign_confirm_window_ = 3;
     std::vector<YoloDetection> last_detections_;
 
     // --- Crosswalk DL params ---
     float crosswalk_conf_thresh_ = 0.5f;
     float crosswalk_trigger_dist_ = 0.25f;  // only publish crosswalk=true when closer
-    int cross_confirm_frames_ = 3;
-    int cross_confirm_window_ = 5;
+    int cross_confirm_frames_ = 1;
+    int cross_confirm_window_ = 1;
 
     // --- Bird-eye ---
     int persp_top_left_pct_, persp_top_right_pct_, persp_top_y_pct_;
@@ -560,7 +560,7 @@ private:
 
     // --- Distance ---
     double dist_top_m_ = 0.60;
-    double dist_bot_m_ = 0.10;
+    double dist_bot_m_ = 0.03;
     double camera_height_m_ = 0.12;
     double camera_pitch_deg_ = 10.0;
     double camera_fov_v_deg_ = 50.0;

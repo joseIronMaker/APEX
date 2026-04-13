@@ -125,6 +125,7 @@ private:
     SignalState signal_state_ = SignalState::DRIVING;
     std::chrono::steady_clock::time_point state_entry_time_;
     std::string current_trigger_;  // "STOP" or "CROSSWALK"
+    bool return_to_stop_tracking_ = false;  // crosswalk interrupted TRACKING_STOP
 
     // --- Distance from traffic_detector (-1.0 = no detection this frame) ---
     float stop_distance_m_ = -1.0f;
@@ -169,13 +170,13 @@ public:
                                                     // upper bound only — nominal
                                                     // stop is lost_sight_time)
         declare_parameter("approach_speed", 0.10);  // m/s during approach (calibrated)
-        declare_parameter("lost_sight_time", 2.0);  // sec without sign = passed it
+        declare_parameter("lost_sight_time", 1.5);  // sec without sign = passed it
 
         // Distance triggers (per reglamento Prueba 1: stop within 30cm)
         // stop_distance_target unused now (stop sign uses constant-crawl FSM)
         // but kept declared for API compatibility.
         declare_parameter("stop_distance_target", 0.30);
-        declare_parameter("crosswalk_distance_target", 0.14);  // calibrated 2026-04-09
+        declare_parameter("crosswalk_distance_target", 0.07);  // halved: robot was stopping too far back
 
         load_params();
 
@@ -329,9 +330,21 @@ private:
                 crosswalk_detected_ = false;
                 current_trigger_ = "CROSSWALK";
                 crosswalk_count_++;
-                RCLCPP_WARN(get_logger(), "CROSSWALK #%d — approaching (%.1fs at %.2f m/s)",
-                            crosswalk_count_, approach_time_, approach_speed_);
-                change_state(SignalState::APPROACHING);
+                // Emergency: if distance is already gone (-1) or at/below
+                // target, we're on top of the crosswalk — stop NOW.
+                if (crosswalk_distance_m_ < 0.0f ||
+                    crosswalk_distance_m_ <= crosswalk_distance_target_) {
+                    publish_stop();
+                    RCLCPP_WARN(get_logger(),
+                        "CROSSWALK #%d — EMERGENCY STOP (dist=%.2f, already on top)",
+                        crosswalk_count_, crosswalk_distance_m_);
+                    change_state(SignalState::WAITING);
+                } else {
+                    RCLCPP_WARN(get_logger(),
+                        "CROSSWALK #%d — approaching (%.1fs at %.2f m/s)",
+                        crosswalk_count_, approach_time_, approach_speed_);
+                    change_state(SignalState::APPROACHING);
+                }
                 return;
             }
             if (stop_sign_detected_) {
@@ -351,17 +364,27 @@ private:
         case SignalState::TRACKING_STOP: {
             // CROSSWALK INTERRUPT: a cebra appearing during stop-sign tracking
             // is BETWEEN us and the sign — it's closer, so it must be handled
-            // first. After the WAIT+RESUMING+cooldown for the cebra, the stop
-            // sign (if still visible) will re-trigger TRACKING_STOP from DRIVING
-            // because RESUMING clears both detection latches.
+            // first. After the WAIT+RESUMING+cooldown for the cebra, RESUMING
+            // returns directly to TRACKING_STOP (no re-count) if the stop sign
+            // is still detected.
             if (crosswalk_detected_) {
                 crosswalk_detected_ = false;
                 current_trigger_ = "CROSSWALK";
                 crosswalk_count_++;
-                RCLCPP_WARN(get_logger(),
-                    "CROSSWALK #%d interrupting STOP tracking — handling cebra first",
-                    crosswalk_count_);
-                change_state(SignalState::APPROACHING);
+                return_to_stop_tracking_ = true;
+                if (crosswalk_distance_m_ < 0.0f ||
+                    crosswalk_distance_m_ <= crosswalk_distance_target_) {
+                    publish_stop();
+                    RCLCPP_WARN(get_logger(),
+                        "CROSSWALK #%d interrupting STOP — EMERGENCY STOP (dist=%.2f)",
+                        crosswalk_count_, crosswalk_distance_m_);
+                    change_state(SignalState::WAITING);
+                } else {
+                    RCLCPP_WARN(get_logger(),
+                        "CROSSWALK #%d interrupting STOP tracking — handling cebra first",
+                        crosswalk_count_);
+                    change_state(SignalState::APPROACHING);
+                }
                 return;
             }
 
@@ -451,16 +474,55 @@ private:
         }
 
         case SignalState::RESUMING: {
+            // CROSSWALK INTERRUPT during RESUMING: the robot is moving,
+            // so a crosswalk appearing NOW must be handled immediately
+            // or we'll drive right past it.
+            // BUT only if we're resuming from a STOP — if we just handled
+            // a crosswalk, we're still ON it and must not re-trigger.
+            if (current_trigger_ == "STOP" && crosswalk_detected_) {
+                crosswalk_detected_ = false;
+                current_trigger_ = "CROSSWALK";
+                crosswalk_count_++;
+                if (crosswalk_distance_m_ < 0.0f ||
+                    crosswalk_distance_m_ <= crosswalk_distance_target_) {
+                    publish_stop();
+                    RCLCPP_WARN(get_logger(),
+                        "CROSSWALK #%d during RESUMING — EMERGENCY STOP (dist=%.2f)",
+                        crosswalk_count_, crosswalk_distance_m_);
+                    change_state(SignalState::WAITING);
+                } else {
+                    RCLCPP_WARN(get_logger(),
+                        "CROSSWALK #%d during RESUMING — approaching (dist=%.2f)",
+                        crosswalk_count_, crosswalk_distance_m_);
+                    change_state(SignalState::APPROACHING);
+                }
+                return;
+            }
+
             double ramp = std::min(1.0, now_time / std::max(0.1, resume_ramp_));
             lane_follow(ramp);
 
-            // Drain latched detections during cooldown
-            stop_sign_detected_ = false;
-            crosswalk_detected_ = false;
+            // Drain only the trigger we just handled — leave the other
+            // so a pending stop/crosswalk survives into the next state.
+            if (current_trigger_ == "STOP") stop_sign_detected_ = false;
+            else crosswalk_detected_ = false;
 
             if (now_time >= cooldown_time_) {
-                RCLCPP_INFO(get_logger(), "Cooldown done — back to DRIVING");
-                change_state(SignalState::DRIVING);
+                // If we interrupted a STOP tracking to handle a crosswalk,
+                // return directly to TRACKING_STOP (no re-count) when the
+                // stop sign is still detected.
+                if (return_to_stop_tracking_ && stop_sign_detected_) {
+                    return_to_stop_tracking_ = false;
+                    stop_sign_detected_ = false;
+                    current_trigger_ = "STOP";
+                    RCLCPP_WARN(get_logger(),
+                        "Cooldown done — resuming STOP tracking (sign still visible)");
+                    change_state(SignalState::TRACKING_STOP);
+                } else {
+                    return_to_stop_tracking_ = false;
+                    RCLCPP_INFO(get_logger(), "Cooldown done — back to DRIVING");
+                    change_state(SignalState::DRIVING);
+                }
             }
             break;
         }
