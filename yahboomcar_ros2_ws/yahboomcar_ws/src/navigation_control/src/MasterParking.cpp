@@ -63,7 +63,7 @@ public:
         declare_parameter("kv_curve", 0.85);
         declare_parameter("max_angular", 1.0);
         declare_parameter("steer_bias", 0.02);
-        declare_parameter("ccw_steer_bias", 0.08);
+        declare_parameter("ccw_steer_bias", 0.0);
         declare_parameter("clockwise", true);
         declare_parameter("scan_right", true);
         declare_parameter("enabled", false);
@@ -296,6 +296,7 @@ private:
                     if (seq_frames_ >= gcf_) {
                         scan_seq_ = ScanSeq::GAP;
                         seq_frames_ = 0;
+                        gap_time_ = steady_clock::now();
                         RCLCPP_INFO(get_logger(), "SEQ: -> GAP (scan side cleared)");
                     }
                 } else { seq_frames_ = 0; }
@@ -376,9 +377,23 @@ private:
                 pass_count_ = 0;
             }
         } else {
-            // Phase 2: extra forward drive for clearance before PULL_OUT
-            if (dtS() - pass_clear_time_ >= ppd_) {
-                RCLCPP_INFO(get_logger(), "PASSING: post-pass drive done -> PULL_OUT");
+            // Phase 2: drive until ppd_ seconds after GAP detection (stable reference)
+            double since_gap = duration_cast<milliseconds>(
+                steady_clock::now() - gap_time_).count() / 1000.0;
+            if (since_gap >= ppd_) {
+                RCLCPP_INFO(get_logger(), "PASSING: gap+%.2fs done -> PULL_OUT", since_gap);
+                pullout_count_ = 0;
+                goPause(ParkState::PULL_OUT);
+                return;
+            }
+        }
+
+        // GAP-based trigger: if ppd_ elapsed since GAP, go to PULL_OUT regardless of phase
+        {
+            double since_gap = duration_cast<milliseconds>(
+                steady_clock::now() - gap_time_).count() / 1000.0;
+            if (since_gap >= ppd_ && pass_phase_ >= 1) {
+                RCLCPP_INFO(get_logger(), "PASSING: gap+%.2fs >= ppd -> PULL_OUT (phase=%d)", since_gap, pass_phase_);
                 pullout_count_ = 0;
                 goPause(ParkState::PULL_OUT);
                 return;
@@ -413,28 +428,12 @@ private:
         double sign = sr_ ? 1.0 : -1.0;
         double steer = sign * ts_;  // default open-loop arc
 
-        // After 1s: if LiDAR sees objects on sides, adjust steering to center
-        float scan_d = sr_ ? rd_ : ld_;   // scan side (gap side)
-        float other_d = sr_ ? ld_ : rd_;  // other side
-        if (dtS() >= 1.0 && (scan_d < 0.50 || other_d < 0.50)) {
-            if (scan_d < 0.50 && other_d < 0.50) {
-                // Both visible: proportional centering
-                double error = scan_d - other_d;
-                steer = sign * (ts_ + kc_ * error);
-            } else if (other_d < 0.50) {
-                // Only other side visible (too close to car1): steer more into gap
-                steer = sign * ts_ * 1.2;
-            } else {
-                // Only scan side visible (too close to car2): reduce steer
-                steer = sign * ts_ * 0.5;
-            }
-            steer = std::clamp(steer, -ma_, ma_);
-        }
+        // Pure open-loop arc — no LiDAR guidance during PULL_OUT
 
         pub(-as_, steer);
 
         // Either side detects close object = robot is in the gap -> DRIVE_IN
-        if (dtS() >= 1.5 && (rd_ < 0.25 || ld_ < 0.25)) {
+        if (dtS() >= 3.0 && (rd_ < 0.25 || ld_ < 0.25)) {
             stp();
             RCLCPP_INFO(get_logger(),
                 "PULL_OUT: in gap! L=%.2f R=%.2f -> DRIVE_IN", ld_, rd_);
@@ -578,9 +577,10 @@ private:
     int seq_frames_ = 0;
 
     // PASSING state (LiDAR-driven)
-    int pass_phase_ = 0;   // 0=confirm car2, 1=wait clear, 2=extra drive
+    int pass_phase_ = 0;   // 0=confirm car2, 1=wait clear, 2=drive to gap+ppd
     int pass_count_ = 0;
     double pass_clear_time_ = 0;
+    steady_clock::time_point gap_time_ = steady_clock::now();
 
     // PULL_OUT / DRIVE_IN state
     int pullout_count_ = 0;
