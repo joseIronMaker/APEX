@@ -9,6 +9,7 @@ find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
+find_package(sensor_msgs REQUIRED)
 
 add_executable(master src/Master.cpp)
 target_compile_features(master PUBLIC cxx_std_17)
@@ -20,7 +21,7 @@ ament_target_dependencies(master_obstacles rclcpp std_msgs geometry_msgs)
 
 add_executable(master_parking src/MasterParking.cpp)
 target_compile_features(master_parking PUBLIC cxx_std_17)
-ament_target_dependencies(master_parking rclcpp std_msgs geometry_msgs)
+ament_target_dependencies(master_parking rclcpp std_msgs geometry_msgs sensor_msgs)
 
 add_executable(master_signals src/MasterSignals.cpp)
 target_compile_features(master_signals PUBLIC cxx_std_17)

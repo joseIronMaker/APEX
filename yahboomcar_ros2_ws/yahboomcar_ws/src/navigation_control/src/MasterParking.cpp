@@ -27,6 +27,7 @@
 #include <std_msgs/msg/u_int8.hpp>
 #include <std_msgs/msg/float32.hpp>
 #include <std_msgs/msg/float32_multi_array.hpp>
+#include <sensor_msgs/msg/laser_scan.hpp>
 #include <rcl_interfaces/msg/set_parameters_result.hpp>
 #include <chrono>
 #include <cmath>
@@ -83,6 +84,13 @@ public:
         declare_parameter("pullout_max_time", 8.0);   // safety timeout only
         declare_parameter("target_depth", 0.12);
 
+        // LiDAR-guided PULL_OUT: track car2 on scan side
+        declare_parameter("pullout_sector_near", 20.0);   // inner edge from front (degrees)
+        declare_parameter("pullout_sector_far", 160.0);   // outer edge toward back (degrees)
+        declare_parameter("pullout_target_angle", 90.0);  // car2 perpendicular = aligned
+        declare_parameter("pullout_k_steer", 0.02);       // gain: steer correction per degree error
+        declare_parameter("pullout_aligned_thresh", 15.0); // degrees tolerance for "aligned"
+
         load();
 
         cmd_pub_ = create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", 10);
@@ -103,6 +111,9 @@ public:
         sub_zones_ = create_subscription<std_msgs::msg::Float32MultiArray>(
             "/obstacle_zones", 10,
             [this](std_msgs::msg::Float32MultiArray::SharedPtr m) { zd_ = m->data; });
+        sub_scan_ = create_subscription<sensor_msgs::msg::LaserScan>(
+            "/scan", 1,
+            [this](sensor_msgs::msg::LaserScan::SharedPtr m) { scan_ = m; });
 
         pcb_ = add_on_set_parameters_callback(
             [this](const std::vector<rclcpp::Parameter>& ps) { return onParam(ps); });
@@ -148,6 +159,11 @@ private:
         kc_   = get_parameter("k_center").as_double();
         pomx_ = get_parameter("pullout_max_time").as_double();
         td_   = get_parameter("target_depth").as_double();
+        po_sector_near_    = get_parameter("pullout_sector_near").as_double();
+        po_sector_far_     = get_parameter("pullout_sector_far").as_double();
+        po_target_angle_   = get_parameter("pullout_target_angle").as_double();
+        po_k_steer_        = get_parameter("pullout_k_steer").as_double();
+        po_aligned_thresh_ = get_parameter("pullout_aligned_thresh").as_double();
     }
 
     rcl_interfaces::msg::SetParametersResult onParam(const std::vector<rclcpp::Parameter>& ps) {
@@ -200,6 +216,11 @@ private:
             else if (n == "k_center")           kc_  = p.as_double();
             else if (n == "pullout_max_time")   pomx_ = p.as_double();
             else if (n == "target_depth")       td_  = p.as_double();
+            else if (n == "pullout_sector_near")    po_sector_near_ = p.as_double();
+            else if (n == "pullout_sector_far")     po_sector_far_ = p.as_double();
+            else if (n == "pullout_target_angle")   po_target_angle_ = p.as_double();
+            else if (n == "pullout_k_steer")        po_k_steer_ = p.as_double();
+            else if (n == "pullout_aligned_thresh") po_aligned_thresh_ = p.as_double();
             RCLCPP_INFO(get_logger(), "Param: %s", n.c_str());
         }
         rcl_interfaces::msg::SetParametersResult r;
@@ -361,6 +382,7 @@ private:
             if (dtS() > 3.0 && pass_phase_ == 0) {
                 RCLCPP_INFO(get_logger(), "PASSING: car2 already behind -> PULL_OUT");
                 pullout_count_ = 0;
+                pullout_phase_ = 0;
                 goPause(ParkState::PULL_OUT);
                 return;
             }
@@ -383,6 +405,7 @@ private:
             if (since_gap >= ppd_) {
                 RCLCPP_INFO(get_logger(), "PASSING: gap+%.2fs done -> PULL_OUT", since_gap);
                 pullout_count_ = 0;
+                pullout_phase_ = 0;
                 goPause(ParkState::PULL_OUT);
                 return;
             }
@@ -395,6 +418,7 @@ private:
             if (since_gap >= ppd_ && pass_phase_ >= 1) {
                 RCLCPP_INFO(get_logger(), "PASSING: gap+%.2fs >= ppd -> PULL_OUT (phase=%d)", since_gap, pass_phase_);
                 pullout_count_ = 0;
+                pullout_phase_ = 0;
                 goPause(ParkState::PULL_OUT);
                 return;
             }
@@ -413,45 +437,114 @@ private:
     }
 
     // ═══════════════════════════════════════════════════════════
-    // PULL_OUT: reverse + steer into the gap
+    // PULL_OUT: 3-phase K-turn maneuver into the gap
     //
-    //   CW:  pub(-speed, +steer) → arc right into gap on right
-    //   CCW: pub(-speed, -steer) → arc left into gap on left
+    // Phase 0: Reverse STRAIGHT (align with gap level)
+    // Phase 1: Forward + full steer (swing rear toward gap)
+    // Phase 2: Reverse STRAIGHT into gap (guided by car2/obstacles)
     //
-    //   Stops when LiDAR detects something on either side
-    //   — that means the robot is between the two objects.
+    // Uses car2 from raw /scan for guidance during all phases.
     // ═══════════════════════════════════════════════════════════
     void doPullOut() {
         // First 0.3s: center servo
         if (dtS() < 0.3) { stp(); return; }
 
-        double sign = sr_ ? 1.0 : -1.0;
-        double steer = sign * ts_;  // default open-loop arc
+        double sign = sr_ ? 1.0 : -1.0;  // CW=+1, CCW=-1
+        auto car2 = findCar2InScan();
 
-        // Pure open-loop arc — no LiDAR guidance during PULL_OUT
+        switch (pullout_phase_) {
+        case 0: {
+            // Phase 0: Reverse STRAIGHT — back up to gap level
+            pub(-as_, 0.0);
 
-        pub(-as_, steer);
+            // Transition: after 2.0s
+            bool time_up = (dtS() >= 2.0);
+            if (time_up) {
+                stp();
+                pullout_phase_ = 1;
+                phase_t0_ = steady_clock::now();
+                RCLCPP_INFO(get_logger(),
+                    "PULL_OUT P0->P1: reverse done (%.1fs) car2=[%.2fm@%.0f°] -> FORWARD TURN",
+                    dtS(), car2.d, car2.a);
+            }
 
-        // Either side detects close object = robot is in the gap -> DRIVE_IN
-        if (dtS() >= 3.0 && (rd_ < 0.25 || ld_ < 0.25)) {
-            stp();
-            RCLCPP_INFO(get_logger(),
-                "PULL_OUT: in gap! L=%.2f R=%.2f -> DRIVE_IN", ld_, rd_);
-            go(ParkState::DRIVE_IN);
-            return;
+            if (it_ % 10 == 0)
+                RCLCPP_INFO(get_logger(), "PULL_OUT P0: t=%.1f car2=[%.2fm@%.0f°] L=%.2f R=%.2f",
+                            dtS(), car2.d, car2.a, ld_, rd_);
+            break;
+        }
+        case 1: {
+            // Phase 1: Forward + full steer — swing rear toward gap
+            // CW: forward+left(+steer) → rear goes right(toward gap)
+            // CCW: forward+right(-steer) → rear goes left(toward gap)
+            double ph_t = duration_cast<milliseconds>(
+                steady_clock::now() - phase_t0_).count() / 1000.0;
+
+            pub(ms_, sign * ts_);  // max speed for more forward travel
+
+            // Transition: after 3.0s
+            if (ph_t >= 3.0) {
+                stp();
+                pullout_phase_ = 2;
+                phase_t0_ = steady_clock::now();
+                RCLCPP_INFO(get_logger(),
+                    "PULL_OUT P1->P2: forward turn done (%.1fs) car2=[%.2fm@%.0f°] -> REVERSE IN",
+                    ph_t, car2.d, car2.a);
+            }
+
+            if (it_ % 10 == 0)
+                RCLCPP_INFO(get_logger(), "PULL_OUT P1: t=%.1f car2=[%.2fm@%.0f°] steer=%.2f L=%.2f R=%.2f",
+                            ph_t, car2.d, car2.a, sign * ts_, ld_, rd_);
+            break;
+        }
+        case 2: {
+            // Phase 2: Reverse STRAIGHT into gap
+            double ph_t = duration_cast<milliseconds>(
+                steady_clock::now() - phase_t0_).count() / 1000.0;
+
+            // Slight centering correction if car2 visible
+            double steer = 0.0;
+            if (car2.d > 0) {
+                double target = sr_ ? 115.0 : 245.0;
+                double error = car2.a - target;
+                steer = -sign * po_k_steer_ * error;
+                steer = std::clamp(steer, -0.3, 0.3);
+            }
+
+            pub(-as_ * 0.6, steer);
+
+            // Both sides detect obstacle = parked
+            if (ph_t >= 1.0 && ld_ < 0.30 && rd_ < 0.30) {
+                stp();
+                RCLCPP_INFO(get_logger(),
+                    "PULL_OUT P2: PARKED! L=%.2f R=%.2f", ld_, rd_);
+                go(ParkState::PARKED);
+                return;
+            }
+
+            // One side close = in gap → DRIVE_IN for fine adjustment
+            if (ph_t >= 1.0 && (ld_ < 0.25 || rd_ < 0.25)) {
+                stp();
+                RCLCPP_INFO(get_logger(),
+                    "PULL_OUT P2: in gap L=%.2f R=%.2f -> DRIVE_IN", ld_, rd_);
+                go(ParkState::DRIVE_IN);
+                return;
+            }
+
+            if (it_ % 10 == 0)
+                RCLCPP_INFO(get_logger(), "PULL_OUT P2: t=%.1f car2=[%.2fm@%.0f°] steer=%.2f L=%.2f R=%.2f",
+                            ph_t, car2.d, car2.a, steer, ld_, rd_);
+            break;
+        }
         }
 
-        // Safety timeout
+        // Safety timeout (total PULL_OUT time)
         if (dtS() >= pomx_) {
             RCLCPP_WARN(get_logger(), "PULL_OUT timeout (%.1fs) -> DRIVE_IN", pomx_);
             stp();
             go(ParkState::DRIVE_IN);
             return;
         }
-
-        if (it_ % 10 == 0)
-            RCLCPP_INFO(get_logger(), "PULL_OUT: t=%.1f L=%.2f R=%.2f steer=%.3f",
-                        dtS(), ld_, rd_, steer);
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -521,6 +614,36 @@ private:
         return o;
     }
 
+    // Find car2 in raw /scan during PULL_OUT.
+    // Returns {distance, angle_degrees} or {-1, -1} if not found.
+    // LiDAR convention: -180° to +180° (0=front, +90=left, -90=right)
+    // CW (scan right): car2 on right → search -160° to -20°
+    // CCW (scan left): car2 on left → search +20° to +160°
+    RObj findCar2InScan() {
+        if (!scan_) return {-1, -1};
+        const auto& s = *scan_;
+        constexpr double R2D = 180.0 / M_PI;
+
+        // Convert to 0-360° (matching object_detection_parking convention)
+        // Zones: RIGHT=70-160, FRONT=160-200, LEFT=200-290
+        // CW (scan right): car2 in RIGHT zone 70-160
+        // CCW (scan left): car2 in LEFT zone 200-290
+        double lo = sr_ ? 70.0  : 200.0;
+        double hi = sr_ ? 160.0 : 290.0;
+
+        float min_r = 999;
+        float min_a = -1;
+        for (size_t i = 0; i < s.ranges.size(); i++) {
+            float r = s.ranges[i];
+            if (r < 0.20f || r > 0.50f) continue;
+            double deg = (s.angle_min + i * s.angle_increment) * R2D;
+            if (deg < 0) deg += 360.0;
+            if (deg < lo || deg > hi) continue;
+            if (r < min_r) { min_r = r; min_a = static_cast<float>(deg); }
+        }
+        return (min_r < 900) ? RObj{min_r, min_a} : RObj{-1, -1};
+    }
+
     // All objects within scan range — any zone (for PULL_OUT + DRIVE_IN)
     std::vector<RObj> allObjsInRange() {
         std::vector<RObj> o;
@@ -555,6 +678,8 @@ private:
     rclcpp::Subscription<std_msgs::msg::UInt8>::SharedPtr sub_ls_;
     rclcpp::Subscription<std_msgs::msg::Float32>::SharedPtr sub_cf_;
     rclcpp::Subscription<std_msgs::msg::Float32MultiArray>::SharedPtr sub_zones_;
+    rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr sub_scan_;
+    sensor_msgs::msg::LaserScan::SharedPtr scan_;
     rclcpp::TimerBase::SharedPtr timer_;
     OnSetParametersCallbackHandle::SharedPtr pcb_;
 
@@ -584,6 +709,8 @@ private:
 
     // PULL_OUT / DRIVE_IN state
     int pullout_count_ = 0;
+    int pullout_phase_ = 0;  // 0=reverse straight, 1=forward turn, 2=reverse in
+    steady_clock::time_point phase_t0_ = steady_clock::now();
     double drive_dist_ = 0;
 
     // Params — lane following
@@ -600,6 +727,9 @@ private:
     int gcf_;
     // Params — maneuver
     double as_, ts_, ppd_, pst_, kc_, pomx_, td_;
+    // Params — LiDAR-guided PULL_OUT
+    double po_sector_near_, po_sector_far_, po_target_angle_;
+    double po_k_steer_, po_aligned_thresh_;
 };
 
 int main(int argc, char** argv) {

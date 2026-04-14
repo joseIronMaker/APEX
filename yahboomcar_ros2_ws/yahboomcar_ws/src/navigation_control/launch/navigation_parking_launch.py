@@ -51,6 +51,7 @@ def generate_launch_description():
                 'engine_path': '/home/jetson/lane_model/unet_v41_lane_fp16.engine',
                 'enable_web_view': enable_web_view,
                 'headless': headless,
+                'processing_enabled': True,
             }],
             output='screen'),
 
