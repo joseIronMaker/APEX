@@ -58,12 +58,14 @@ public:
         declare_parameter("kp_cte", 1.7);
         declare_parameter("kp_heading", 0.35);
         declare_parameter("kff", 0.0);
-        declare_parameter("max_speed", 0.15);
+        declare_parameter("max_speed", 0.25);
+        declare_parameter("min_speed", 0.08);
         declare_parameter("kv_curve", 0.85);
         declare_parameter("max_angular", 1.0);
-        declare_parameter("steer_bias", -0.04);
+        declare_parameter("steer_bias", 0.02);
         declare_parameter("ccw_steer_bias", 0.08);
         declare_parameter("clockwise", true);
+        declare_parameter("scan_right", true);
         declare_parameter("enabled", false);
 
         // Detection
@@ -73,9 +75,9 @@ public:
         declare_parameter("gap_confirm_frames", 3);
 
         // Maneuver
-        declare_parameter("approach_speed", 0.10);
-        declare_parameter("turn_steer", 0.765);
-        declare_parameter("ccw_turn_steer", 0.825);
+        declare_parameter("approach_speed", 0.20);
+        declare_parameter("turn_steer", 0.85);
+        declare_parameter("post_pass_drive", 0.20);
         declare_parameter("pause_time", 0.4);
         declare_parameter("k_center", 0.5);
         declare_parameter("pullout_max_time", 8.0);   // safety timeout only
@@ -106,7 +108,8 @@ public:
             [this](const std::vector<rclcpp::Parameter>& ps) { return onParam(ps); });
 
         timer_ = create_wall_timer(50ms, std::bind(&MasterParking::tick, this));
-        RCLCPP_INFO(get_logger(), "master_parking ready (LiDAR-guided, dir=%s)", cw_ ? "CW" : "CCW");
+        RCLCPP_INFO(get_logger(), "master_parking ready (sentido=%s, scan=%s)",
+            cw_ ? "HORARIO" : "ANTIHORARIO", sr_ ? "DERECHA" : "IZQUIERDA");
     }
 
     ~MasterParking() {
@@ -122,12 +125,14 @@ private:
         kph_ = get_parameter("kp_heading").as_double();
         kff_ = get_parameter("kff").as_double();
         ms_  = get_parameter("max_speed").as_double();
+        mns_ = get_parameter("min_speed").as_double();
         kvc_ = get_parameter("kv_curve").as_double();
         ma_  = get_parameter("max_angular").as_double();
         sb_  = get_parameter("steer_bias").as_double();
         ccw_sb_ = get_parameter("ccw_steer_bias").as_double();
         cw_sb_ = sb_;  // initial steer_bias is the CW value
         cw_  = get_parameter("clockwise").as_bool();
+        sr_  = get_parameter("scan_right").as_bool();
         en_  = get_parameter("enabled").as_bool();
 
         sdmn_ = get_parameter("scan_dist_min").as_double();
@@ -137,8 +142,8 @@ private:
 
         as_   = get_parameter("approach_speed").as_double();
         ts_   = get_parameter("turn_steer").as_double();
-        ccw_ts_ = get_parameter("ccw_turn_steer").as_double();
-        cw_ts_ = ts_;  // initial turn_steer is the CW value
+        for (int i = 0; i < 4; i++) ts_slots_[i] = ts_;
+        ppd_  = get_parameter("post_pass_drive").as_double();
         pst_  = get_parameter("pause_time").as_double();
         kc_   = get_parameter("k_center").as_double();
         pomx_ = get_parameter("pullout_max_time").as_double();
@@ -152,20 +157,32 @@ private:
             else if (n == "kp_heading")         kph_ = p.as_double();
             else if (n == "kff")                kff_ = p.as_double();
             else if (n == "max_speed")          ms_  = p.as_double();
+            else if (n == "min_speed")          mns_ = p.as_double();
             else if (n == "kv_curve")           kvc_ = p.as_double();
-            else if (n == "max_angular")        ma_  = p.as_double();
             else if (n == "max_angular")        ma_  = p.as_double();
             else if (n == "steer_bias")         sb_  = p.as_double();
             else if (n == "clockwise") {
                 bool new_cw = p.as_bool();
                 if (new_cw != cw_) {
-                    if (cw_) { cw_sb_ = sb_; cw_ts_ = ts_; }
-                    else     { ccw_sb_ = sb_; ccw_ts_ = ts_; }
+                    if (cw_) cw_sb_ = sb_;
+                    else     ccw_sb_ = sb_;
+                    ts_slots_[ts_idx()] = ts_;  // save turn_steer to old slot
                     cw_ = new_cw;
                     sb_ = cw_ ? cw_sb_ : ccw_sb_;
-                    ts_ = cw_ ? cw_ts_ : ccw_ts_;
-                    RCLCPP_INFO(get_logger(), "Direction: %s — bias=%.3f turn=%.3f",
-                                cw_ ? "CW" : "CCW", sb_, ts_);
+                    ts_ = ts_slots_[ts_idx()];  // load from new slot
+                    RCLCPP_INFO(get_logger(), "Sentido: %s — bias=%.3f turn=%.3f [slot %d]",
+                                cw_ ? "HORARIO" : "ANTIHORARIO", sb_, ts_, ts_idx());
+                }
+            }
+            else if (n == "scan_right") {
+                bool new_sr = p.as_bool();
+                if (new_sr != sr_) {
+                    ts_slots_[ts_idx()] = ts_;  // save turn_steer to old slot
+                    sr_ = new_sr;
+                    ts_ = ts_slots_[ts_idx()];  // load from new slot
+                    RCLCPP_INFO(get_logger(), "Scan: %s — turn=%.3f [slot %d]",
+                                sr_ ? "DERECHA" : "IZQUIERDA", ts_, ts_idx());
+                    resetScan();
                 }
             }
             else if (n == "enabled") {
@@ -177,7 +194,8 @@ private:
             else if (n == "min_gap")            mg_  = p.as_double();
             else if (n == "gap_confirm_frames") gcf_ = p.as_int();
             else if (n == "approach_speed")     as_  = p.as_double();
-            else if (n == "turn_steer")         ts_  = p.as_double();
+            else if (n == "turn_steer") { ts_ = p.as_double(); ts_slots_[ts_idx()] = ts_; }
+            else if (n == "post_pass_drive")   ppd_ = p.as_double();
             else if (n == "pause_time")         pst_ = p.as_double();
             else if (n == "k_center")           kc_  = p.as_double();
             else if (n == "pullout_max_time")   pomx_ = p.as_double();
@@ -333,7 +351,7 @@ private:
                 if (pass_count_ >= gcf_) {
                     pass_phase_ = 1;
                     pass_count_ = 0;
-                    RCLCPP_INFO(get_logger(), "PASSING: car2 confirmed on %s", cw_ ? "right" : "left");
+                    RCLCPP_INFO(get_logger(), "PASSING: car2 confirmed on %s", sr_ ? "right" : "left");
                 }
             } else {
                 pass_count_ = 0;
@@ -345,18 +363,25 @@ private:
                 goPause(ParkState::PULL_OUT);
                 return;
             }
-        } else {
+        } else if (pass_phase_ == 1) {
             // Phase 1: wait for scan side to clear (car2 passed behind LiDAR)
             if (!has_right) {
                 pass_count_++;
                 if (pass_count_ >= gcf_) {
-                    RCLCPP_INFO(get_logger(), "PASSING: scan side clear, car2 passed -> PULL_OUT");
-                    pullout_count_ = 0;
-                    goPause(ParkState::PULL_OUT);
-                    return;
+                    pass_phase_ = 2;
+                    pass_clear_time_ = dtS();
+                    RCLCPP_INFO(get_logger(), "PASSING: car2 cleared, driving %.2fs extra", ppd_);
                 }
             } else {
                 pass_count_ = 0;
+            }
+        } else {
+            // Phase 2: extra forward drive for clearance before PULL_OUT
+            if (dtS() - pass_clear_time_ >= ppd_) {
+                RCLCPP_INFO(get_logger(), "PASSING: post-pass drive done -> PULL_OUT");
+                pullout_count_ = 0;
+                goPause(ParkState::PULL_OUT);
+                return;
             }
         }
 
@@ -384,14 +409,35 @@ private:
     void doPullOut() {
         // First 0.3s: center servo
         if (dtS() < 0.3) { stp(); return; }
-        // Arc: reverse + steer toward gap side
-        pub(-as_, cw_ ? ts_ : -ts_);
 
-        // After 1.5s, check if BOTH sides detect objects = between the two cars
-        if (dtS() >= 1.5 && rd_ < 0.80 && ld_ < 0.80) {
+        double sign = sr_ ? 1.0 : -1.0;
+        double steer = sign * ts_;  // default open-loop arc
+
+        // After 1s: if LiDAR sees objects on sides, adjust steering to center
+        float scan_d = sr_ ? rd_ : ld_;   // scan side (gap side)
+        float other_d = sr_ ? ld_ : rd_;  // other side
+        if (dtS() >= 1.0 && (scan_d < 0.50 || other_d < 0.50)) {
+            if (scan_d < 0.50 && other_d < 0.50) {
+                // Both visible: proportional centering
+                double error = scan_d - other_d;
+                steer = sign * (ts_ + kc_ * error);
+            } else if (other_d < 0.50) {
+                // Only other side visible (too close to car1): steer more into gap
+                steer = sign * ts_ * 1.2;
+            } else {
+                // Only scan side visible (too close to car2): reduce steer
+                steer = sign * ts_ * 0.5;
+            }
+            steer = std::clamp(steer, -ma_, ma_);
+        }
+
+        pub(-as_, steer);
+
+        // Either side detects close object = robot is in the gap -> DRIVE_IN
+        if (dtS() >= 1.5 && (rd_ < 0.25 || ld_ < 0.25)) {
             stp();
             RCLCPP_INFO(get_logger(),
-                "PULL_OUT: side detected! L=%.2f R=%.2f -> DRIVE_IN", ld_, rd_);
+                "PULL_OUT: in gap! L=%.2f R=%.2f -> DRIVE_IN", ld_, rd_);
             go(ParkState::DRIVE_IN);
             return;
         }
@@ -405,8 +451,8 @@ private:
         }
 
         if (it_ % 10 == 0)
-            RCLCPP_INFO(get_logger(), "PULL_OUT: t=%.1f L=%.2f R=%.2f F=%.2f",
-                        dtS(), ld_, rd_, fd_);
+            RCLCPP_INFO(get_logger(), "PULL_OUT: t=%.1f L=%.2f R=%.2f steer=%.3f",
+                        dtS(), ld_, rd_, steer);
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -456,16 +502,16 @@ private:
     void laneFull() {
         double sf = 1;
         if (ls_ == 2) sf = 0.6; else if (ls_ == 3) sf = 0.8;
-        pub(std::max(0.05, ms_ * (1 - kvc_ * std::abs(cv_)) * sf), laneSteer());
+        pub(std::max(mns_, ms_ * (1 - kvc_ * std::abs(cv_)) * sf), laneSteer());
     }
     void laneSlow() { pub(as_, laneSteer()); }
 
     // ── Helpers ───────────────────────────────────────────────
     struct RObj { float d; float a; };
 
-    // Scan-side objects within scan range (CW: right zone=0, CCW: left zone=2)
+    // Scan-side objects within scan range (right: zone=0, left: zone=2)
     std::vector<RObj> scanObjs() {
-        int target_zone = cw_ ? 0 : 2;
+        int target_zone = sr_ ? 0 : 2;
         std::vector<RObj> o;
         for (size_t i = 0; i < zd_.size() / 8; i++) {
             float d = zd_[i * 8], a = zd_[i * 8 + 1];
@@ -532,24 +578,28 @@ private:
     int seq_frames_ = 0;
 
     // PASSING state (LiDAR-driven)
-    int pass_phase_ = 0;   // 0=confirm car2, 1=wait clear
+    int pass_phase_ = 0;   // 0=confirm car2, 1=wait clear, 2=extra drive
     int pass_count_ = 0;
+    double pass_clear_time_ = 0;
 
     // PULL_OUT / DRIVE_IN state
     int pullout_count_ = 0;
     double drive_dist_ = 0;
 
     // Params — lane following
-    double kpc_, kph_, kff_, ms_, kvc_, ma_, sb_;
+    double kpc_, kph_, kff_, ms_, mns_, kvc_, ma_, sb_;
     double cw_sb_, ccw_sb_;  // per-direction steer bias
-    double cw_ts_, ccw_ts_;  // per-direction turn steer
-    bool cw_ = true;    // CW=scan right, CCW=scan left
+    // turn_steer per combo: [0]=HR [1]=HI [2]=AR [3]=AI
+    double ts_slots_[4] = {0.85, 0.85, 0.85, 0.85};
+    int ts_idx() const { return (cw_ ? 0 : 2) + (sr_ ? 0 : 1); }
+    bool cw_ = true;    // clockwise=bias derecha, antihorario=bias izquierda
+    bool sr_ = true;    // scan_right=detecta por derecha, false=por izquierda
     bool en_ = false;
     // Params — detection
     double mg_, sdmn_, sdmx_;
     int gcf_;
     // Params — maneuver
-    double as_, ts_, pst_, kc_, pomx_, td_;
+    double as_, ts_, ppd_, pst_, kc_, pomx_, td_;
 };
 
 int main(int argc, char** argv) {

@@ -69,11 +69,17 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
 .stop-btn { padding: 10px 32px; background: #da3633; color: #fff; border: 2px solid #f85149;
             border-radius: 8px; font-size: 1em; cursor: pointer; font-weight: bold; }
 .stop-btn:hover { background: #f85149; }
-.dir-btn { padding: 10px 20px; background: #1f6feb; color: #fff; border: 2px solid #388bfd;
-           border-radius: 8px; font-size: 1em; cursor: pointer; font-weight: bold; }
+.dir-btn { padding: 8px 14px; background: #1f6feb; color: #fff; border: 2px solid #388bfd;
+           border-radius: 8px; font-size: 0.85em; cursor: pointer; font-weight: bold; }
 .dir-btn:hover { background: #388bfd; }
 .dir-btn.ccw { background: #6e40c9; border-color: #8b5cf6; }
 .dir-btn.ccw:hover { background: #8b5cf6; }
+.scan-btn { padding: 8px 14px; background: #f0883e; color: #fff; border: 2px solid #d29922;
+            border-radius: 8px; font-size: 0.85em; cursor: pointer; font-weight: bold; }
+.scan-btn:hover { background: #d29922; }
+.scan-btn.left { background: #8b5cf6; border-color: #a371f7; }
+.scan-btn.left:hover { background: #a371f7; }
+.dir-label { font-size: 0.65em; color: #8b949e; text-align: center; margin-bottom: 2px; }
 .nav-status { font-size: 1.1em; font-weight: bold; min-width: 110px; text-align: center; }
 .nav-status.stopped { color: #f85149; }
 .nav-status.running { color: #3fb950; }
@@ -165,7 +171,12 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   <div class="nav-status stopped" id="navStatus">STOPPED</div>
   <button class="stop-btn" onclick="navControl('stop')">STOP</button>
   <div style="border-left: 2px solid #30363d; height: 30px; margin: 0 4px;"></div>
-  <button class="dir-btn" id="dirBtn" onclick="toggleDirection()">CW &#x27F3;</button>
+  <div style="display:flex; gap:8px;">
+    <div><div class="dir-label">SENTIDO</div>
+      <button class="dir-btn" id="dirBtn" onclick="toggleDirection()">Horario &#x27F3;</button></div>
+    <div><div class="dir-label">DETECTAR</div>
+      <button class="scan-btn" id="scanBtn" onclick="toggleScanSide()">Derecha &#x25B6;</button></div>
+  </div>
 </div>
 
 <div class="info-row">
@@ -388,10 +399,11 @@ function saveConfig() {
 }
 
 let currentCW = true;
+let currentSR = true;
 function toggleDirection() {
   let newCW = !currentCW;
-  let dirName = newCW ? 'HORARIO (CW)' : 'ANTIHORARIO (CCW)';
-  if (!confirm('Cambiar a ' + dirName + '?\\n\\nEsto cambia el lado de escaneo y la direccion del arco.')) return;
+  let name = newCW ? 'HORARIO (bias derecha)' : 'ANTIHORARIO (bias izquierda)';
+  if (!confirm('Cambiar sentido a ' + name + '?')) return;
   fetch('/set_direction', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
@@ -402,13 +414,35 @@ function toggleDirection() {
     if (d.ok) {
       currentCW = newCW;
       let btn = document.getElementById('dirBtn');
-      btn.textContent = newCW ? 'CW \\u27F3' : 'CCW \\u27F2';
+      btn.textContent = newCW ? 'Horario \\u27F3' : 'Antihorario \\u27F2';
       btn.className = newCW ? 'dir-btn' : 'dir-btn ccw';
-      document.getElementById('status').textContent = '\\u2713 Direction: ' + (newCW ? 'CW' : 'CCW');
+      document.getElementById('status').textContent = '\\u2713 Sentido: ' + (newCW ? 'Horario' : 'Antihorario');
       document.getElementById('status').style.color = '#3fb950';
     }
   })
-  .catch(() => { document.getElementById('status').textContent = 'Direction change failed'; });
+  .catch(() => { document.getElementById('status').textContent = 'Cambio de sentido fallo'; });
+}
+function toggleScanSide() {
+  let newSR = !currentSR;
+  let name = newSR ? 'DERECHA' : 'IZQUIERDA';
+  if (!confirm('Detectar por ' + name + '?\\n\\nCambia el lado de escaneo y la direccion del arco.')) return;
+  fetch('/set_scan_side', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({scan_right: newSR})
+  })
+  .then(r => r.json())
+  .then(d => {
+    if (d.ok) {
+      currentSR = newSR;
+      let btn = document.getElementById('scanBtn');
+      btn.textContent = newSR ? 'Derecha \\u25B6' : '\\u25C0 Izquierda';
+      btn.className = newSR ? 'scan-btn' : 'scan-btn left';
+      document.getElementById('status').textContent = '\\u2713 Detectar: ' + (newSR ? 'Derecha' : 'Izquierda');
+      document.getElementById('status').style.color = '#3fb950';
+    }
+  })
+  .catch(() => { document.getElementById('status').textContent = 'Cambio de lado fallo'; });
 }
 
 function distColor(d) {
@@ -459,8 +493,14 @@ fetch('/get_nav_state').then(r => r.json()).then(d => {
   if (d.clockwise !== undefined) {
     currentCW = d.clockwise;
     let btn = document.getElementById('dirBtn');
-    btn.textContent = currentCW ? 'CW \\u27F3' : 'CCW \\u27F2';
+    btn.textContent = currentCW ? 'Horario \\u27F3' : 'Antihorario \\u27F2';
     btn.className = currentCW ? 'dir-btn' : 'dir-btn ccw';
+  }
+  if (d.scan_right !== undefined) {
+    currentSR = d.scan_right;
+    let sb = document.getElementById('scanBtn');
+    sb.textContent = currentSR ? 'Derecha \\u25B6' : '\\u25C0 Izquierda';
+    sb.className = currentSR ? 'scan-btn' : 'scan-btn left';
   }
 });
 </script>
@@ -512,7 +552,7 @@ class MJPEGHandler(BaseHTTPRequestHandler):
             self._json_response(ros_node.get_current_params())
 
         elif self.path == '/get_nav_state':
-            self._json_response({'enabled': ros_node.nav_enabled, 'clockwise': ros_node.clockwise})
+            self._json_response({'enabled': ros_node.nav_enabled, 'clockwise': ros_node.clockwise, 'scan_right': ros_node.scan_right})
 
         elif self.path == '/get_distances':
             with obstacle_lock:
@@ -564,6 +604,13 @@ class MJPEGHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 self._json_response({'ok': False, 'error': str(e)}, 400)
 
+        elif self.path == '/set_scan_side':
+            try:
+                ok, msg = ros_node.set_scan_side(data.get('scan_right', True))
+                self._json_response({'ok': ok, 'message': msg})
+            except Exception as e:
+                self._json_response({'ok': False, 'error': str(e)}, 400)
+
         elif self.path == '/save_config':
             try:
                 params = ros_node.get_current_params()
@@ -590,18 +637,20 @@ class MJPEGHandler(BaseHTTPRequestHandler):
 
 class ParkingServerNode(Node):
     PARAM_NAMES = ['min_gap', 'approach_speed', 'turn_steer',
-                   'pause_time', 'k_center', 'pullout_max_time',
-                   'target_depth', 'scan_dist_max', 'max_speed']
+                   'post_pass_drive', 'pause_time', 'k_center',
+                   'pullout_max_time', 'target_depth', 'scan_dist_max',
+                   'max_speed', 'steer_bias']
 
     def __init__(self):
         super().__init__('parking_server')
         self.nav_enabled = False
         self.clockwise = True
+        self.scan_right = True
         self._param_cache = {
-            'min_gap': 0.15, 'approach_speed': 0.10, 'turn_steer': 0.765,
+            'min_gap': 0.15, 'approach_speed': 0.20, 'turn_steer': 0.85, 'post_pass_drive': 0.20,
             'pause_time': 0.4, 'k_center': 0.50,
             'pullout_max_time': 8.0, 'target_depth': 0.12,
-            'scan_dist_max': 0.40, 'max_speed': 0.15,
+            'scan_dist_max': 0.40, 'max_speed': 0.25,
         }
 
         # Load saved config
@@ -784,6 +833,21 @@ class ParkingServerNode(Node):
             ok, msg = self._call_set_params([p])
             if ok:
                 self.clockwise = clockwise
+            return ok, msg
+        except Exception as e:
+            return False, str(e)
+
+    def set_scan_side(self, scan_right):
+        try:
+            p = RosParameter()
+            p.name = 'scan_right'
+            pv = ParameterValue()
+            pv.type = ParameterType.PARAMETER_BOOL
+            pv.bool_value = scan_right
+            p.value = pv
+            ok, msg = self._call_set_params([p])
+            if ok:
+                self.scan_right = scan_right
             return ok, msg
         except Exception as e:
             return False, str(e)
