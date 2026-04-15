@@ -91,6 +91,13 @@ public:
         declare_parameter("pullout_k_steer", 0.02);       // gain: steer correction per degree error
         declare_parameter("pullout_aligned_thresh", 15.0); // degrees tolerance for "aligned"
 
+        // K-turn phase timing + P2 diagonal correction
+        declare_parameter("p0_time", 2.0);             // P0 reverse straight duration
+        declare_parameter("p1_time", 3.0);             // P1 forward turn duration
+        declare_parameter("p15_time", 4.5);             // P1.5 total duration (steer + straight)
+        declare_parameter("p15_steer_time", 2.5);      // P1.5 steer phase (rotation only)
+        declare_parameter("p2_base_steer", 0.0);       // P2 base arc steer (0=straight)
+
         load();
 
         cmd_pub_ = create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", 10);
@@ -164,6 +171,11 @@ private:
         po_target_angle_   = get_parameter("pullout_target_angle").as_double();
         po_k_steer_        = get_parameter("pullout_k_steer").as_double();
         po_aligned_thresh_ = get_parameter("pullout_aligned_thresh").as_double();
+        p0t_  = get_parameter("p0_time").as_double();
+        p1t_  = get_parameter("p1_time").as_double();
+        p15t_  = get_parameter("p15_time").as_double();
+        p15st_ = get_parameter("p15_steer_time").as_double();
+        p2bs_ = get_parameter("p2_base_steer").as_double();
     }
 
     rcl_interfaces::msg::SetParametersResult onParam(const std::vector<rclcpp::Parameter>& ps) {
@@ -221,6 +233,11 @@ private:
             else if (n == "pullout_target_angle")   po_target_angle_ = p.as_double();
             else if (n == "pullout_k_steer")        po_k_steer_ = p.as_double();
             else if (n == "pullout_aligned_thresh") po_aligned_thresh_ = p.as_double();
+            else if (n == "p0_time")           p0t_  = p.as_double();
+            else if (n == "p1_time")           p1t_  = p.as_double();
+            else if (n == "p15_time")          p15t_ = p.as_double();
+            else if (n == "p15_steer_time")    p15st_ = p.as_double();
+            else if (n == "p2_base_steer")     p2bs_ = p.as_double();
             RCLCPP_INFO(get_logger(), "Param: %s", n.c_str());
         }
         rcl_interfaces::msg::SetParametersResult r;
@@ -437,19 +454,21 @@ private:
     }
 
     // ═══════════════════════════════════════════════════════════
-    // PULL_OUT: 3-phase K-turn maneuver into the gap
+    // PULL_OUT: 4-phase K-turn (3-point turn) into the gap
     //
-    // Phase 0: Reverse STRAIGHT (align with gap level)
-    // Phase 1: Forward + full steer (swing rear toward gap)
-    // Phase 2: Reverse STRAIGHT into gap (guided by car2/obstacles)
+    // Phase 0: Reverse STRAIGHT (back up to gap level)
+    // Phase 1: Forward + full steer (swing rear toward gap, ~55°)
+    // Phase 2: Reverse + same steer (add ~15-20° rotation, pull back from car2)
+    // Phase 3: Reverse straight into gap (centering when both cars visible)
     //
-    // Uses car2 from raw /scan for guidance during all phases.
+    // P1+P2 together give ~70-75° rotation.  P2 reverses the lateral
+    // displacement from P1 so the robot isn't biased toward car2.
     // ═══════════════════════════════════════════════════════════
     void doPullOut() {
         // First 0.3s: center servo
         if (dtS() < 0.3) { stp(); return; }
 
-        double sign = sr_ ? 1.0 : -1.0;  // CW=+1, CCW=-1
+        double sign = sr_ ? 1.0 : -1.0;
         auto car2 = findCar2InScan();
 
         switch (pullout_phase_) {
@@ -457,82 +476,109 @@ private:
             // Phase 0: Reverse STRAIGHT — back up to gap level
             pub(-as_, 0.0);
 
-            // Transition: after 2.0s
-            bool time_up = (dtS() >= 2.0);
-            if (time_up) {
+            if (dtS() >= p0t_) {
                 stp();
                 pullout_phase_ = 1;
                 phase_t0_ = steady_clock::now();
                 RCLCPP_INFO(get_logger(),
-                    "PULL_OUT P0->P1: reverse done (%.1fs) car2=[%.2fm@%.0f°] -> FORWARD TURN",
+                    "P0->P1: reverse done (%.1fs) car2=[%.2fm@%.0f°]",
                     dtS(), car2.d, car2.a);
             }
 
             if (it_ % 10 == 0)
-                RCLCPP_INFO(get_logger(), "PULL_OUT P0: t=%.1f car2=[%.2fm@%.0f°] L=%.2f R=%.2f",
+                RCLCPP_INFO(get_logger(), "P0: t=%.1f car2=[%.2fm@%.0f°] L=%.2f R=%.2f",
                             dtS(), car2.d, car2.a, ld_, rd_);
             break;
         }
         case 1: {
             // Phase 1: Forward + full steer — swing rear toward gap
-            // CW: forward+left(+steer) → rear goes right(toward gap)
-            // CCW: forward+right(-steer) → rear goes left(toward gap)
             double ph_t = duration_cast<milliseconds>(
                 steady_clock::now() - phase_t0_).count() / 1000.0;
 
-            pub(ms_, sign * ts_);  // max speed for more forward travel
+            pub(ms_, sign * ts_);
 
-            // Transition: after 3.0s
-            if (ph_t >= 3.0) {
+            if (ph_t >= p1t_) {
                 stp();
                 pullout_phase_ = 2;
                 phase_t0_ = steady_clock::now();
                 RCLCPP_INFO(get_logger(),
-                    "PULL_OUT P1->P2: forward turn done (%.1fs) car2=[%.2fm@%.0f°] -> REVERSE IN",
+                    "P1->P1.5: fwd turn done (%.1fs) car2=[%.2fm@%.0f°] -> REV TURN",
                     ph_t, car2.d, car2.a);
             }
 
             if (it_ % 10 == 0)
-                RCLCPP_INFO(get_logger(), "PULL_OUT P1: t=%.1f car2=[%.2fm@%.0f°] steer=%.2f L=%.2f R=%.2f",
+                RCLCPP_INFO(get_logger(), "P1: t=%.1f car2=[%.2fm@%.0f°] steer=%.2f L=%.2f R=%.2f",
                             ph_t, car2.d, car2.a, sign * ts_, ld_, rd_);
             break;
         }
         case 2: {
-            // Phase 2: Reverse STRAIGHT into gap
+            // Phase 1.5: Two-part reverse
+            //   Part A (t < p15_steer_time): reverse + full steer → ROTATION
+            //   Part B (t >= p15_steer_time): reverse STRAIGHT → POSITIONING
+            //   Decouples rotation from positioning (like Tesla/Waymo approach)
             double ph_t = duration_cast<milliseconds>(
                 steady_clock::now() - phase_t0_).count() / 1000.0;
 
-            // Slight centering correction if car2 visible
-            double steer = 0.0;
-            if (car2.d > 0) {
-                double target = sr_ ? 115.0 : 245.0;
-                double error = car2.a - target;
-                steer = -sign * po_k_steer_ * error;
-                steer = std::clamp(steer, -0.3, 0.3);
-            }
+            double steer = (ph_t < p15st_) ? sign * ts_ : 0.0;
+            pub(-as_, steer);
 
-            pub(-as_ * 0.6, steer);
-
-            // Both sides detect obstacle = parked
-            if (ph_t >= 1.0 && ld_ < 0.30 && rd_ < 0.30) {
+            // KEY: detect gap entrance DURING arc — robot is centered briefly
+            if (ph_t >= 0.3 && ld_ < 0.85 && rd_ < 0.85) {
                 stp();
                 RCLCPP_INFO(get_logger(),
-                    "PULL_OUT P2: PARKED! L=%.2f R=%.2f", ld_, rd_);
+                    "P1.5: GAP DETECTED at t=%.1f L=%.2f R=%.2f -> DRIVE_IN",
+                    ph_t, ld_, rd_);
+                go(ParkState::DRIVE_IN);
+                return;
+            }
+
+            if (ph_t >= p15t_) {
+                stp();
+                pullout_phase_ = 3;
+                phase_t0_ = steady_clock::now();
+                RCLCPP_INFO(get_logger(),
+                    "P1.5->P2: done (%.1fs) -> REVERSE IN", ph_t);
+            }
+
+            if (it_ % 10 == 0)
+                RCLCPP_INFO(get_logger(), "P1.5: t=%.1f %s steer=%.2f L=%.2f R=%.2f",
+                            ph_t, (ph_t < p15st_) ? "ARC" : "STRAIGHT",
+                            steer, ld_, rd_);
+            break;
+        }
+        case 3: {
+            // Phase 2: Reverse into gap — centering when both cars visible
+            double ph_t = duration_cast<milliseconds>(
+                steady_clock::now() - phase_t0_).count() / 1000.0;
+
+            double steer = gapSteer();
+            pub(-as_ * 0.6, steer);
+
+            // Both cars close = deep in gap → PARKED
+            if (ph_t >= 1.0 && ld_ < 0.30 && rd_ < 0.30) {
+                stp();
+                RCLCPP_INFO(get_logger(), "P2: PARKED! L=%.2f R=%.2f", ld_, rd_);
                 go(ParkState::PARKED);
                 return;
             }
 
-            // One side close = in gap → DRIVE_IN for fine adjustment
+            // BOTH cars visible at moderate distance = at gap entrance → DRIVE_IN
+            if (ph_t >= 0.5 && ld_ < 0.65 && rd_ < 0.65) {
+                RCLCPP_INFO(get_logger(), "P2: gap entrance L=%.2f R=%.2f -> DRIVE_IN (centered)", ld_, rd_);
+                go(ParkState::DRIVE_IN);
+                return;
+            }
+
+            // One side close = entering gap off-center → DRIVE_IN
             if (ph_t >= 1.0 && (ld_ < 0.25 || rd_ < 0.25)) {
                 stp();
-                RCLCPP_INFO(get_logger(),
-                    "PULL_OUT P2: in gap L=%.2f R=%.2f -> DRIVE_IN", ld_, rd_);
+                RCLCPP_INFO(get_logger(), "P2: in gap L=%.2f R=%.2f -> DRIVE_IN", ld_, rd_);
                 go(ParkState::DRIVE_IN);
                 return;
             }
 
             if (it_ % 10 == 0)
-                RCLCPP_INFO(get_logger(), "PULL_OUT P2: t=%.1f car2=[%.2fm@%.0f°] steer=%.2f L=%.2f R=%.2f",
+                RCLCPP_INFO(get_logger(), "P2: t=%.1f car2=[%.2fm@%.0f°] steer=%.2f L=%.2f R=%.2f",
                             ph_t, car2.d, car2.a, steer, ld_, rd_);
             break;
         }
@@ -548,13 +594,14 @@ private:
     }
 
     // ═══════════════════════════════════════════════════════════
-    // DRIVE_IN: center servo + reverse straight 3s into the gap
+    // DRIVE_IN: reverse into gap with active straightening
     // ═══════════════════════════════════════════════════════════
     void doDriveIn() {
         // 0.3s center servo
         if (dtS() < 0.3) { stp(); return; }
-        // Reverse straight until both sides detect carritos
-        pub(-as_ * 0.6, 0.0);
+        // Reverse with active centering/straightening
+        double steer = gapSteer();
+        pub(-as_ * 0.6, steer);
 
         if (ld_ < 0.30 && rd_ < 0.30) {
             stp();
@@ -572,8 +619,29 @@ private:
         }
 
         if (it_ % 10 == 0)
-            RCLCPP_INFO(get_logger(), "DRIVE_IN: reversing t=%.1f L=%.2f R=%.2f",
-                        dtS(), ld_, rd_);
+            RCLCPP_INFO(get_logger(), "DRIVE_IN: t=%.1f steer=%.2f L=%.2f R=%.2f",
+                        dtS(), steer, ld_, rd_);
+    }
+
+    // ── Gap centering (shared by P2 + DRIVE_IN) ─────────────
+    // Steers away from whichever car is close to avoid clipping.
+    //   Both close → proportional centering
+    //   One close  → push away from it
+    //   None close → base arc steer (p2_base_steer)
+    double gapSteer() {
+        double sign = sr_ ? 1.0 : -1.0;
+        double s = sign * p2bs_;  // default: base arc
+        if (ld_ < 0.80 && rd_ < 0.80) {
+            // Both cars visible → proportional centering
+            s = kc_ * (rd_ - ld_);
+        } else if (rd_ < 0.50) {
+            // Right car close → rear goes left (away)
+            s = -kc_ * (0.50 - rd_);
+        } else if (ld_ < 0.50) {
+            // Left car close → rear goes right (away)
+            s = kc_ * (0.50 - ld_);
+        }
+        return std::clamp(s, -0.4, 0.4);
     }
 
     // ── Lane following (reused from SCANNING/PASSING) ─────────
@@ -709,7 +777,7 @@ private:
 
     // PULL_OUT / DRIVE_IN state
     int pullout_count_ = 0;
-    int pullout_phase_ = 0;  // 0=reverse straight, 1=forward turn, 2=reverse in
+    int pullout_phase_ = 0;  // 0=P0 rev straight, 1=P1 fwd turn, 2=P1.5 rev turn, 3=P2 rev in
     steady_clock::time_point phase_t0_ = steady_clock::now();
     double drive_dist_ = 0;
 
@@ -730,6 +798,8 @@ private:
     // Params — LiDAR-guided PULL_OUT
     double po_sector_near_, po_sector_far_, po_target_angle_;
     double po_k_steer_, po_aligned_thresh_;
+    // Params — K-turn timing + P2 correction
+    double p0t_, p1t_, p15t_, p15st_, p2bs_;
 };
 
 int main(int argc, char** argv) {

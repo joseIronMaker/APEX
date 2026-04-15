@@ -313,6 +313,63 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
     <div class="hint">Velocidad en recta durante lane following</div>
   </div>
 
+  <h2 style="margin-top:16px">K-Turn Timing</h2>
+
+  <div class="param-group">
+    <label>P0 Time — Reverse (s) <span class="val" id="v_p0_time">2.00</span></label>
+    <div class="slider-row">
+      <input type="range" id="p0_time" min="0.5" max="5.0" step="0.1" value="2.00"
+             oninput="updateParam(this,'p0_time')">
+      <input type="number" id="n_p0_time" min="0.5" max="5.0" step="0.1" value="2.00"
+             onchange="syncParam('p0_time',this.value)">
+    </div>
+    <div class="hint">Duracion fase P0: reversa recta (alinear con gap)</div>
+  </div>
+
+  <div class="param-group">
+    <label>P1 Time — Forward Turn (s) <span class="val" id="v_p1_time">3.00</span></label>
+    <div class="slider-row">
+      <input type="range" id="p1_time" min="1.0" max="6.0" step="0.1" value="3.00"
+             oninput="updateParam(this,'p1_time')">
+      <input type="number" id="n_p1_time" min="1.0" max="6.0" step="0.1" value="3.00"
+             onchange="syncParam('p1_time',this.value)">
+    </div>
+    <div class="hint">Duracion fase P1: avance con giro (mas = mas rotacion)</div>
+  </div>
+
+  <div class="param-group">
+    <label>P1.5 Steer Time (s) <span class="val" id="v_p15_steer_time">2.50</span></label>
+    <div class="slider-row">
+      <input type="range" id="p15_steer_time" min="0.5" max="4.0" step="0.1" value="2.50"
+             oninput="updateParam(this,'p15_steer_time')">
+      <input type="number" id="n_p15_steer_time" min="0.5" max="4.0" step="0.1" value="2.50"
+             onchange="syncParam('p15_steer_time',this.value)">
+    </div>
+    <div class="hint">Fase de ROTACION en P1.5 (reversa con giro)</div>
+  </div>
+
+  <div class="param-group">
+    <label>P1.5 Total Time (s) <span class="val" id="v_p15_time">4.50</span></label>
+    <div class="slider-row">
+      <input type="range" id="p15_time" min="1.0" max="8.0" step="0.1" value="4.50"
+             oninput="updateParam(this,'p15_time')">
+      <input type="number" id="n_p15_time" min="1.0" max="8.0" step="0.1" value="4.50"
+             onchange="syncParam('p15_time',this.value)">
+    </div>
+    <div class="hint">Total P1.5 = steer + recto. La parte recta POSICIONA sin rotar</div>
+  </div>
+
+  <div class="param-group">
+    <label>P2 Base Steer <span class="val" id="v_p2_base_steer">0.15</span></label>
+    <div class="slider-row">
+      <input type="range" id="p2_base_steer" min="0.0" max="0.50" step="0.01" value="0.15"
+             oninput="updateParam(this,'p2_base_steer')">
+      <input type="number" id="n_p2_base_steer" min="0.0" max="0.50" step="0.01" value="0.15"
+             onchange="syncParam('p2_base_steer',this.value)">
+    </div>
+    <div class="hint">Arco base en P2: corrige la diagonal (0=recto, mas=mas correccion)</div>
+  </div>
+
   <div class="status" id="status"></div>
   <button class="save-btn" id="saveBtn" onclick="saveConfig()">Save Configuration</button>
 </div>
@@ -639,7 +696,8 @@ class ParkingServerNode(Node):
     PARAM_NAMES = ['min_gap', 'approach_speed', 'turn_steer',
                    'post_pass_drive', 'pause_time', 'k_center',
                    'pullout_max_time', 'target_depth', 'scan_dist_max',
-                   'max_speed', 'steer_bias']
+                   'max_speed', 'steer_bias',
+                   'p0_time', 'p1_time', 'p15_time', 'p15_steer_time', 'p2_base_steer']
 
     def __init__(self):
         super().__init__('parking_server')
@@ -651,6 +709,7 @@ class ParkingServerNode(Node):
             'pause_time': 0.4, 'k_center': 0.50,
             'pullout_max_time': 8.0, 'target_depth': 0.12,
             'scan_dist_max': 0.40, 'max_speed': 0.25,
+            'p0_time': 2.0, 'p1_time': 3.0, 'p15_time': 4.5, 'p15_steer_time': 2.5, 'p2_base_steer': 0.0,
         }
 
         # Load saved config
