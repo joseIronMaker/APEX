@@ -78,7 +78,8 @@ public:
         // Maneuver
         declare_parameter("approach_speed", 0.20);
         declare_parameter("turn_steer", 0.85);
-        declare_parameter("post_pass_drive", 0.25);
+        declare_parameter("post_pass_drive", 0.50);      // CW
+        declare_parameter("ccw_post_pass_drive", 0.25); // CCW
         declare_parameter("pause_time", 0.4);
         declare_parameter("k_center", 0.5);
         declare_parameter("pullout_max_time", 8.0);   // safety timeout only
@@ -155,7 +156,8 @@ private:
         ts_   = get_parameter("turn_steer").as_double();
         for (int i = 0; i < 4; i++) ts_slots_[i] = ts_;
         ts_slots_[3] = 1.05;  // AI (antihorario+izquierda): servo asymmetry compensation
-        ppd_  = get_parameter("post_pass_drive").as_double();
+        ppd_  = cw_ ? get_parameter("post_pass_drive").as_double()
+                     : get_parameter("ccw_post_pass_drive").as_double();
         pst_  = get_parameter("pause_time").as_double();
         kc_   = get_parameter("k_center").as_double();
         pomx_ = get_parameter("pullout_max_time").as_double();
@@ -187,8 +189,10 @@ private:
                     cw_ = new_cw;
                     sb_ = cw_ ? cw_sb_ : ccw_sb_;
                     ts_ = ts_slots_[ts_idx()];  // load from new slot
-                    RCLCPP_INFO(get_logger(), "Sentido: %s — bias=%.3f turn=%.3f [slot %d]",
-                                cw_ ? "HORARIO" : "ANTIHORARIO", sb_, ts_, ts_idx());
+                    ppd_ = cw_ ? get_parameter("post_pass_drive").as_double()
+                               : get_parameter("ccw_post_pass_drive").as_double();
+                    RCLCPP_INFO(get_logger(), "Sentido: %s — bias=%.3f turn=%.3f ppd=%.2f [slot %d]",
+                                cw_ ? "HORARIO" : "ANTIHORARIO", sb_, ts_, ppd_, ts_idx());
                 }
             }
             else if (n == "scan_right") {

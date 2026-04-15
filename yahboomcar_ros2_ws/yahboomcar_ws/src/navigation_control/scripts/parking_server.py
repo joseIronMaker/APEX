@@ -637,7 +637,7 @@ class MJPEGHandler(BaseHTTPRequestHandler):
 
 class ParkingServerNode(Node):
     PARAM_NAMES = ['min_gap', 'approach_speed', 'turn_steer',
-                   'post_pass_drive', 'pause_time', 'k_center',
+                   'pause_time', 'k_center',
                    'pullout_max_time', 'target_depth', 'scan_dist_max',
                    'max_speed', 'steer_bias']
 
@@ -647,7 +647,7 @@ class ParkingServerNode(Node):
         self.clockwise = True
         self.scan_right = True
         self._param_cache = {
-            'min_gap': 0.15, 'approach_speed': 0.20, 'turn_steer': 0.85, 'post_pass_drive': 0.25,
+            'min_gap': 0.15, 'approach_speed': 0.20, 'turn_steer': 0.85,
             'pause_time': 0.4, 'k_center': 0.50,
             'pullout_max_time': 8.0, 'target_depth': 0.12,
             'scan_dist_max': 0.60, 'max_speed': 0.25,

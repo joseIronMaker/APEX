@@ -97,7 +97,6 @@ def generate_launch_description():
                 'gap_confirm_frames': 3,
                 'approach_speed': 0.20,
                 'turn_steer': 0.85,
-                'post_pass_drive': 0.25,
                 'pause_time': 0.4,
                 'k_center': 0.5,
                 'pullout_max_time': 8.0,

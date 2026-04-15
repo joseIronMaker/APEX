@@ -10,7 +10,7 @@
 | **steer_bias** | **0.02** | **-0.09** |
 | approach_speed | 0.20 | 0.20 |
 | max_speed | 0.25 | 0.25 |
-| post_pass_drive | 0.25 | 0.25 |
+| post_pass_drive | 0.50 | 0.25 |
 | scan_dist_min | 0.10 | 0.10 |
 | scan_dist_max | 0.60 | 0.60 |
 | min_gap | 0.15 | 0.15 |
