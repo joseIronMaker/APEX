@@ -80,9 +80,9 @@ Distingue cebra (8-20 transiciones blanco-negro/row) de líneas sólidas (~2 tra
 
 **Prioridad: MEDIA** — Obligatorio para competir (tu robot se usa como obstáculo de otros)
 
-- [ ] Implementar nodo de teleop (joystick, control, o web)
-- [ ] Verificar que funcione con el hardware actual
-- [ ] Probar control remoto básico: avance, retroceso, giro
+- [x] Web server teleop en puerto 8087 (WASD/flechas + touch + sliders)
+- [x] Publica /cmd_vel directo, safety auto-stop 0.5s
+- [ ] Probar en vivo con el robot
 
 ---
 
