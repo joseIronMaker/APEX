@@ -154,6 +154,7 @@ private:
         as_   = get_parameter("approach_speed").as_double();
         ts_   = get_parameter("turn_steer").as_double();
         for (int i = 0; i < 4; i++) ts_slots_[i] = ts_;
+        ts_slots_[3] = 1.05;  // AI (antihorario+izquierda): servo asymmetry compensation
         ppd_  = get_parameter("post_pass_drive").as_double();
         pst_  = get_parameter("pause_time").as_double();
         kc_   = get_parameter("k_center").as_double();
