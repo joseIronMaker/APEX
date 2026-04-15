@@ -87,7 +87,7 @@ def generate_launch_description():
                 'kv_curve': 0.85,
                 'max_angular': 1.0,
                 'steer_bias': 0.02,
-                'ccw_steer_bias': -0.05,
+                'ccw_steer_bias': -0.09,
                 'clockwise': True,
                 'scan_right': True,
                 'enabled': False,
