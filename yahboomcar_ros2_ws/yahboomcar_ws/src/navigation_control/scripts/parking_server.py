@@ -292,11 +292,11 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   </div>
 
   <div class="param-group">
-    <label>Scan Dist Max (m) <span class="val" id="v_scan_dist_max">0.50</span></label>
+    <label>Scan Dist Max (m) <span class="val" id="v_scan_dist_max">0.60</span></label>
     <div class="slider-row">
-      <input type="range" id="scan_dist_max" min="0.20" max="1.00" step="0.05" value="0.50"
+      <input type="range" id="scan_dist_max" min="0.20" max="1.00" step="0.05" value="0.60"
              oninput="updateParam(this,'scan_dist_max')">
-      <input type="number" id="n_scan_dist_max" min="0.20" max="1.00" step="0.01" value="0.50"
+      <input type="number" id="n_scan_dist_max" min="0.20" max="1.00" step="0.01" value="0.60"
              onchange="syncParam('scan_dist_max',this.value)">
     </div>
     <div class="hint">Rango maximo derecha (filtra pared del fondo a ~80cm)</div>
@@ -647,10 +647,10 @@ class ParkingServerNode(Node):
         self.clockwise = True
         self.scan_right = True
         self._param_cache = {
-            'min_gap': 0.15, 'approach_speed': 0.20, 'turn_steer': 0.85, 'post_pass_drive': 0.20,
+            'min_gap': 0.15, 'approach_speed': 0.20, 'turn_steer': 0.85, 'post_pass_drive': 0.25,
             'pause_time': 0.4, 'k_center': 0.50,
             'pullout_max_time': 8.0, 'target_depth': 0.12,
-            'scan_dist_max': 0.40, 'max_speed': 0.25,
+            'scan_dist_max': 0.60, 'max_speed': 0.25,
         }
 
         # Load saved config

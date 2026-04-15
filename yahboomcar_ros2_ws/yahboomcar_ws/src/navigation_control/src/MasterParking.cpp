@@ -64,21 +64,21 @@ public:
         declare_parameter("kv_curve", 0.85);
         declare_parameter("max_angular", 1.0);
         declare_parameter("steer_bias", 0.02);
-        declare_parameter("ccw_steer_bias", 0.0);
+        declare_parameter("ccw_steer_bias", -0.09);
         declare_parameter("clockwise", true);
         declare_parameter("scan_right", true);
         declare_parameter("enabled", false);
 
         // Detection
         declare_parameter("scan_dist_min", 0.10);
-        declare_parameter("scan_dist_max", 0.40);
+        declare_parameter("scan_dist_max", 0.60);
         declare_parameter("min_gap", 0.15);
         declare_parameter("gap_confirm_frames", 3);
 
         // Maneuver
         declare_parameter("approach_speed", 0.20);
         declare_parameter("turn_steer", 0.85);
-        declare_parameter("post_pass_drive", 0.20);
+        declare_parameter("post_pass_drive", 0.25);
         declare_parameter("pause_time", 0.4);
         declare_parameter("k_center", 0.5);
         declare_parameter("pullout_max_time", 8.0);   // safety timeout only
