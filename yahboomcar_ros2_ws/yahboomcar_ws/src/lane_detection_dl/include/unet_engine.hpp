@@ -27,6 +27,14 @@ struct LanePolyResult {
     bool right_ok  = false;
     int left_points  = 0;
     int right_points = 0;
+    // Dispersion recovery: when ghost/overlapping curve contaminates the
+    // mask, outliers to the polynomial trend indicate the direction of
+    // the ghost. Value in {-1, 0, +1}:
+    //   -1 = ghost on LEFT side of polynomial (steer RIGHT to recover)
+    //    0 = no dispersion (normal control)
+    //   +1 = ghost on RIGHT side of polynomial (steer LEFT to recover)
+    int left_recovery_side  = 0;
+    int right_recovery_side = 0;
 };
 
 class UNetTrtLogger : public nvinfer1::ILogger {

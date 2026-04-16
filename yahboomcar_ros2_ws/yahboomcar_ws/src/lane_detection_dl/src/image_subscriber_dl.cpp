@@ -18,6 +18,7 @@
 #include <std_msgs/msg/u_int8.hpp>
 #include <std_msgs/msg/float32.hpp>
 #include <std_msgs/msg/int16.hpp>
+#include <std_msgs/msg/int8.hpp>
 #include <image_transport/image_transport.hpp>
 #include <cv_bridge/cv_bridge.h>
 #include <rcl_interfaces/msg/parameter_descriptor.hpp>
@@ -135,6 +136,10 @@ public:
         angle_line_pub_ = create_publisher<std_msgs::msg::UInt8>(
             "/angle_line_now", 10
         );
+        // Recovery: -1 = ghost LEFT (steer right), 0 = none, +1 = ghost RIGHT (steer left)
+        recovery_pub_ = create_publisher<std_msgs::msg::Int8>(
+            "/lane_detection/recovery_side", 10
+        );
         debug_image_pub_ = image_transport::create_publisher(this, "/lane_detection/debug_image");
 
         // Parameter callback
@@ -226,6 +231,10 @@ private:
     rclcpp::Publisher<std_msgs::msg::Float32>::SharedPtr confidence_pub_;
     rclcpp::Publisher<std_msgs::msg::Int16>::SharedPtr distance_center_pub_;
     rclcpp::Publisher<std_msgs::msg::UInt8>::SharedPtr angle_line_pub_;
+    rclcpp::Publisher<std_msgs::msg::Int8>::SharedPtr recovery_pub_;
+    std::deque<int> recovery_hist_;     // temporal buffer for majority vote
+    int recovery_hold_side_ = 0;        // currently held recovery direction
+    int recovery_hold_frames_ = 0;      // frames left holding recovery
     image_transport::Publisher debug_image_pub_;
 
     // Parameters (names match classical image_subscriber.cpp)
@@ -444,6 +453,51 @@ private:
             dl_right_conf_ = poly.right_ok ? 0.9f : 0.0f;
             n_left_pts_ = poly.left_points;
             n_right_pts_ = poly.right_points;
+
+            // Recovery signal: if either lane had significant outlier
+            // contamination, publish the side that needs correction.
+            // Combine: if both agree → use that; if one non-zero → use it;
+            // if they disagree → prefer the side with more raw points.
+            int rec = 0;
+            if (poly.left_recovery_side != 0 && poly.right_recovery_side != 0) {
+                rec = (poly.left_points >= poly.right_points)
+                      ? poly.left_recovery_side : poly.right_recovery_side;
+            } else if (poly.left_recovery_side != 0) {
+                rec = poly.left_recovery_side;
+            } else if (poly.right_recovery_side != 0) {
+                rec = poly.right_recovery_side;
+            }
+            // Temporal filter with persistence: 2-of-last-4 triggers the
+            // recovery hold; once triggered, hold for ~10 frames (~2s)
+            // before releasing. Prevents flicker cancellation and gives
+            // the controller time to steer away from the ghost.
+            recovery_hist_.push_back(rec);
+            if (recovery_hist_.size() > 4) recovery_hist_.pop_front();
+            int cnt_pos = 0, cnt_neg = 0;
+            for (int v : recovery_hist_) {
+                if (v > 0) cnt_pos++;
+                else if (v < 0) cnt_neg++;
+            }
+            if (cnt_pos >= 2) {
+                recovery_hold_side_ = +1;
+                recovery_hold_frames_ = 4;
+            } else if (cnt_neg >= 2) {
+                recovery_hold_side_ = -1;
+                recovery_hold_frames_ = 4;
+            } else if (recovery_hold_frames_ > 0) {
+                recovery_hold_frames_--;
+                if (recovery_hold_frames_ == 0) recovery_hold_side_ = 0;
+            }
+
+            std_msgs::msg::Int8 rec_msg;
+            rec_msg.data = static_cast<int8_t>(recovery_hold_side_);
+            recovery_pub_->publish(rec_msg);
+            if (rec != 0 || recovery_hold_side_ != 0) {
+                RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 500,
+                    "RECOVERY raw=%+d hold=%+d frames=%d (pos=%d neg=%d/4)",
+                    rec, recovery_hold_side_, recovery_hold_frames_,
+                    cnt_pos, cnt_neg);
+            }
 
             // Copy polynomial coefficients (float → double)
             if (poly.left_ok) {

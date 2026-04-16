@@ -35,6 +35,7 @@
 #include <std_msgs/msg/u_int8.hpp>
 #include <std_msgs/msg/float32.hpp>
 #include <std_msgs/msg/float32_multi_array.hpp>
+#include <std_msgs/msg/int8.hpp>
 #include <geometry_msgs/msg/twist.hpp>
 #include <geometry_msgs/msg/vector3.hpp>
 
@@ -69,6 +70,7 @@ private:
     rclcpp::Subscription<geometry_msgs::msg::Vector3>::SharedPtr ref_sub_;
     rclcpp::Subscription<std_msgs::msg::UInt8>::SharedPtr lane_state_sub_;
     rclcpp::Subscription<std_msgs::msg::Float32>::SharedPtr confidence_sub_;
+    rclcpp::Subscription<std_msgs::msg::Int8>::SharedPtr recovery_sub_;
     rclcpp::Subscription<geometry_msgs::msg::Vector3>::SharedPtr obstacle_summary_sub_;
     rclcpp::Subscription<std_msgs::msg::Float32MultiArray>::SharedPtr obstacle_zones_sub_;
 
@@ -84,6 +86,7 @@ private:
     float curvature_ = 0.0f;
     float confidence_ = 0.0f;
     uint8_t lane_state_ = 0;
+    int8_t recovery_side_ = 0;  // -1: ghost LEFT, 0: none, +1: ghost RIGHT
     bool enabled_ = false;
 
     // === Lane following gains ===
@@ -130,6 +133,7 @@ private:
     double return_lane_change_time_; // seconds of open-loop steering for RETURNING (separate from PASSING)
     double return_lane_change_steer_; // angular vel for RETURNING (separate from PASSING)
     double post_pass_delay_;    // seconds to keep driving after detecting obstacle passed
+    double recovery_bias_;      // steer bias when ghost lane detected (overlapping curves)
 
 public:
     MasterObstacles() : Node("master_control") {
@@ -157,6 +161,10 @@ public:
         this->declare_parameter("return_lane_change_steer", 0.4);
         this->declare_parameter("post_pass_delay", 1.0);
 
+        // Recovery bias: extra steer when ghost lane is detected
+        // (overlapping track curves). Positive=steer LEFT when ghost RIGHT.
+        this->declare_parameter("recovery_bias", 0.12);
+
         load_params();
 
         param_cb_handle_ = this->add_on_set_parameters_callback(
@@ -182,6 +190,12 @@ public:
             "/lane_detection/confidence", 1,
             [this](const std_msgs::msg::Float32::SharedPtr msg) {
                 confidence_ = msg->data;
+            });
+
+        recovery_sub_ = this->create_subscription<std_msgs::msg::Int8>(
+            "/lane_detection/recovery_side", 1,
+            [this](const std_msgs::msg::Int8::SharedPtr msg) {
+                recovery_side_ = msg->data;
             });
 
         // Obstacle detection subscriptions
@@ -247,6 +261,7 @@ private:
         return_lane_change_time_ = this->get_parameter("return_lane_change_time").as_double();
         return_lane_change_steer_ = this->get_parameter("return_lane_change_steer").as_double();
         post_pass_delay_ = this->get_parameter("post_pass_delay").as_double();
+        recovery_bias_ = this->get_parameter("recovery_bias").as_double();
     }
 
     rcl_interfaces::msg::SetParametersResult on_param_change(
@@ -303,6 +318,7 @@ private:
             else if (name == "return_lane_change_time") return_lane_change_time_ = p.as_double();
             else if (name == "return_lane_change_steer") return_lane_change_steer_ = p.as_double();
             else if (name == "post_pass_delay") post_pass_delay_ = p.as_double();
+            else if (name == "recovery_bias") recovery_bias_ = p.as_double();
 
             RCLCPP_INFO(this->get_logger(), "Param '%s' = %s",
                         name.c_str(), p.value_to_string().c_str());
@@ -678,14 +694,20 @@ private:
 
         double bias = active_steer_bias();
 
+        // Ghost-lane recovery: overlapping track curves contaminate the mask.
+        // Steer AWAY from ghost side:
+        //   recovery_side = +1 (ghost RIGHT) → steer LEFT (positive angular)
+        //   recovery_side = -1 (ghost LEFT)  → steer RIGHT (negative angular)
+        double rec_bias = static_cast<double>(recovery_side_) * recovery_bias_;
+
         double steer = kp_cte_ * cte_ * cte_w
                      + kp_heading_ * heading_ * head_w
                      + kff_ * curvature_ * curv_w
-                     + bias;
+                     + bias + rec_bias;
 
-        // Confidence scaling (bias excluded — always active)
+        // Confidence scaling (bias+rec_bias excluded — always active)
         float conf_scale = std::max(0.3f, confidence_);
-        steer = (steer - bias) * conf_scale + bias;
+        steer = (steer - bias - rec_bias) * conf_scale + bias + rec_bias;
 
         steer = std::clamp(steer, -max_angular_, max_angular_);
 

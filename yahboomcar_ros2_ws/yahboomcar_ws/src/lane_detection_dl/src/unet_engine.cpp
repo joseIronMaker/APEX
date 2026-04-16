@@ -130,6 +130,57 @@ LanePolyResult UNetEngine::postprocess(int proc_w, int proc_h) {
         last_mask_.data[i] = (uchar)best_class;
     }
 
+    // Ghost-line filter + dispersion detection:
+    // Overlapping track curves produce multiple blobs per class in the mask.
+    //   1. Keep only the blob whose bottom row is closest to image bottom
+    //      (the real lane always reaches the robot; ghosts float higher).
+    //   2. If 2+ substantial blobs exist → dispersion in that class.
+    //      User's rule: LEFT class dispersion → steer RIGHT (recovery=-1)
+    //                   RIGHT class dispersion → steer LEFT (recovery=+1)
+    int cls_recovery[3] = {0, 0, 0};
+    for (int cls = 1; cls <= 2; cls++) {
+        cv::Mat cls_mask = (last_mask_ == cls);
+        cv::Mat labels, stats, centroids;
+        int ncc = cv::connectedComponentsWithStats(cls_mask, labels, stats, centroids, 8);
+        if (ncc <= 1) continue;  // no blobs of this class
+
+        // Find blob with max bottom row (closest to robot)
+        int best_idx = -1;
+        int best_bottom = -1;
+        int best_area = 0;
+        int sub_blobs = 0;
+        for (int i = 1; i < ncc; i++) {
+            int area = stats.at<int>(i, cv::CC_STAT_AREA);
+            if (area < 6) continue;  // noise
+            if (area >= 15) sub_blobs++;  // substantial blob (not noise)
+            int top = stats.at<int>(i, cv::CC_STAT_TOP);
+            int h = stats.at<int>(i, cv::CC_STAT_HEIGHT);
+            int bottom = top + h - 1;
+            if (bottom > best_bottom || (bottom == best_bottom && area > best_area)) {
+                best_bottom = bottom;
+                best_area = area;
+                best_idx = i;
+            }
+        }
+        if (best_idx < 0) continue;
+
+        // Dispersion: 2+ substantial blobs → ghost line present
+        if (sub_blobs >= 2) {
+            cls_recovery[cls] = (cls == 1) ? -1 : +1;
+        }
+
+        // Zero out all other blobs of this class in the mask
+        for (int r = 0; r < UNET_SIZE; r++) {
+            uchar* mrow = last_mask_.ptr<uchar>(r);
+            const int* lrow = labels.ptr<int>(r);
+            for (int c = 0; c < UNET_SIZE; c++) {
+                if (mrow[c] == cls && lrow[c] != best_idx) mrow[c] = 0;
+            }
+        }
+    }
+    result.left_recovery_side = cls_recovery[1];
+    result.right_recovery_side = cls_recovery[2];
+
     // Extract centroids per row for each class
     float scale_x = (float)proc_w / UNET_SIZE;
     float scale_y = (float)proc_h / UNET_SIZE;
