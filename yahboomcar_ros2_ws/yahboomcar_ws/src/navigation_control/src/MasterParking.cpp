@@ -619,6 +619,21 @@ private:
         }
         pub(-as_ * 0.6, steer);
 
+        // EMERGENCY STOP: rear wheel about to hit carrito (diagonal entry)
+        // Any side < 0.18m = wheel too close to a carrito → stop NOW to avoid hit
+        if (ld_ > 0.0 && ld_ < 0.18) {
+            stp();
+            RCLCPP_WARN(get_logger(), "PARKED! L=%.2f too close -> STOP (avoid hit)", ld_);
+            go(ParkState::PARKED);
+            return;
+        }
+        if (rd_ > 0.0 && rd_ < 0.18) {
+            stp();
+            RCLCPP_WARN(get_logger(), "PARKED! R=%.2f too close -> STOP (avoid hit)", rd_);
+            go(ParkState::PARKED);
+            return;
+        }
+
         if (ld_ < 0.30 && rd_ < 0.30) {
             stp();
             RCLCPP_INFO(get_logger(), "PARKED! L=%.2f R=%.2f (between carritos)", ld_, rd_);
