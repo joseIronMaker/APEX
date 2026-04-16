@@ -9,9 +9,15 @@ Controles: WASD/flechas + botones touch. Auto-stop si se pierde conexión (0.5s)
 
 ---
 
-## Paso 0: Desplegar y compilar (solo la primera vez o cuando cambies el script)
+## Uso normal (ya desplegado)
 
-Si el script `teleop_server.py` NO existe en el Jetson o modificaste el código, hay que copiarlo al workspace del robot y recompilar el paquete `navigation_control` (el CMakeLists.txt ya lo registra para instalarlo).
+Si ya corriste el pipeline antes (teleop ya instalado en el Jetson), **empezar en Paso 1**. NO hace falta re-copiar ni recompilar para usarlo otra vez.
+
+---
+
+## Paso 0: Desplegar y compilar — **SOLO PRIMERA VEZ** o cuando modifiques `teleop_server.py`
+
+Si es la primera vez o cambiaste el script, hay que copiarlo al workspace del robot y recompilar el paquete `navigation_control` (el CMakeLists.txt ya lo registra para instalarlo). **Si ya está desplegado, saltar a Paso 1.**
 
 ### Copiar script + CMakeLists al Jetson:
 ```bash
