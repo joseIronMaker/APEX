@@ -84,10 +84,10 @@ public:
         declare_parameter("pause_time", 0.4);
         declare_parameter("k_center", 0.5);       // CW
         declare_parameter("ccw_k_center", 0.5);   // CCW (calibrar por separado)
-        declare_parameter("p1_time", 3.5);              // CW: P1 max duration (safety, IMU should trigger first)
-        declare_parameter("ccw_p1_time", 3.5);          // CCW: P1 max duration (safety)
-        declare_parameter("p1_target_angle", 1.57);     // CW: end P1 when IMU rotation >= X rad (1.57 = 90°)
-        declare_parameter("ccw_p1_target_angle", 1.57); // CCW: end P1 when IMU rotation >= X rad (1.57 = 90°)
+        declare_parameter("p1_time", 3.5);              // CW: P1 duration (time-based, calibrate per robot)
+        declare_parameter("ccw_p1_time", 3.75);         // CCW: calibrated sweet spot (3.5s→car1 sesgo, 4.0s→car2 sesgo)
+        declare_parameter("p1_target_angle", 10.0);     // CW: IMU rad target (>=10 disables, uses TIME)
+        declare_parameter("ccw_p1_target_angle", 10.0); // CCW: IMU rad target (>=10 disables, IMU too noisy)
         declare_parameter("pullout_max_time", 8.0);   // safety timeout only
         declare_parameter("target_depth", 0.12);
 
