@@ -41,6 +41,7 @@
 #include <std_msgs/msg/u_int8.hpp>
 #include <std_msgs/msg/float32.hpp>
 #include <std_msgs/msg/bool.hpp>
+#include <std_msgs/msg/int8.hpp>
 #include <geometry_msgs/msg/twist.hpp>
 #include <geometry_msgs/msg/vector3.hpp>
 
@@ -70,6 +71,7 @@ private:
     rclcpp::Subscription<geometry_msgs::msg::Vector3>::SharedPtr ref_sub_;
     rclcpp::Subscription<std_msgs::msg::UInt8>::SharedPtr lane_state_sub_;
     rclcpp::Subscription<std_msgs::msg::Float32>::SharedPtr confidence_sub_;
+    rclcpp::Subscription<std_msgs::msg::Int8>::SharedPtr recovery_sub_;
     rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr stop_sign_sub_;
     rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr crosswalk_sub_;
     rclcpp::Subscription<std_msgs::msg::Float32>::SharedPtr stop_distance_sub_;
@@ -93,6 +95,7 @@ private:
     float curvature_ = 0.0f;
     float confidence_ = 0.0f;
     uint8_t lane_state_ = 0;
+    int8_t recovery_side_ = 0;  // ghost-lane recovery: -1=steer right, +1=steer left
     bool enabled_ = false;
 
     // --- Lane following gains (same as Master.cpp) ---
@@ -141,6 +144,7 @@ private:
     double cross_lost_sight_time_; // crosswalk: same but shorter (ground marking)
     double stop_distance_target_;       // m — kept for API compat (unused by stop sign FSM now)
     double crosswalk_distance_target_;  // m — stop when crosswalk closer than this
+    double recovery_bias_;              // steer bias when ghost lane detected
 
     // --- Counters (for scoring info) ---
     int stop_sign_count_ = 0;
@@ -179,6 +183,10 @@ public:
         declare_parameter("stop_distance_target", 0.30);
         declare_parameter("crosswalk_distance_target", 0.10);  // tuned: stop just before crosswalk center
 
+        // Ghost-lane recovery bias: corrective steer when U-Net mask has
+        // dispersion (overlapping track curves). Matches P2 obstacles.
+        declare_parameter("recovery_bias", 0.12);
+
         load_params();
 
         param_cb_handle_ = add_on_set_parameters_callback(
@@ -204,6 +212,12 @@ public:
             "/lane_detection/confidence", 1,
             [this](const std_msgs::msg::Float32::SharedPtr msg) {
                 confidence_ = msg->data;
+            });
+
+        recovery_sub_ = create_subscription<std_msgs::msg::Int8>(
+            "/lane_detection/recovery_side", 1,
+            [this](const std_msgs::msg::Int8::SharedPtr msg) {
+                recovery_side_ = msg->data;
             });
 
         // --- Traffic detection subscriptions ---
@@ -548,13 +562,16 @@ private:
             case 3: cte_w = 0.65; head_w = 1.15; curv_w = 0.9; break;
         }
 
+        // Ghost-lane recovery bias (overlapping track curves)
+        double rec_bias = static_cast<double>(recovery_side_) * recovery_bias_;
+
         double steer = kp_cte_ * cte_ * cte_w
                      + kp_heading_ * heading_ * head_w
                      + kff_ * curvature_ * curv_w
-                     + steer_bias_;
+                     + steer_bias_ + rec_bias;
 
         float conf_scale = std::max(0.3f, confidence_);
-        steer = (steer - steer_bias_) * conf_scale + steer_bias_;
+        steer = (steer - steer_bias_ - rec_bias) * conf_scale + steer_bias_ + rec_bias;
         steer = std::clamp(steer, -max_angular_, max_angular_);
 
         double speed = max_speed_;
@@ -586,13 +603,15 @@ private:
             case 3: cte_w = 0.65; head_w = 1.15; curv_w = 0.9; break;
         }
 
+        double rec_bias = static_cast<double>(recovery_side_) * recovery_bias_;
+
         double steer = kp_cte_ * cte_ * cte_w
                      + kp_heading_ * heading_ * head_w
                      + kff_ * curvature_ * curv_w
-                     + steer_bias_;
+                     + steer_bias_ + rec_bias;
 
         float conf_scale = std::max(0.3f, confidence_);
-        steer = (steer - steer_bias_) * conf_scale + steer_bias_;
+        steer = (steer - steer_bias_ - rec_bias) * conf_scale + steer_bias_ + rec_bias;
         steer = std::clamp(steer, -max_angular_, max_angular_);
 
         // Safety gate
@@ -640,6 +659,7 @@ private:
         cross_lost_sight_time_ = get_parameter("cross_lost_sight_time").as_double();
         stop_distance_target_ = get_parameter("stop_distance_target").as_double();
         crosswalk_distance_target_ = get_parameter("crosswalk_distance_target").as_double();
+        recovery_bias_ = get_parameter("recovery_bias").as_double();
     }
 
     rcl_interfaces::msg::SetParametersResult on_param_change(
@@ -687,6 +707,7 @@ private:
             else if (n == "cross_lost_sight_time") cross_lost_sight_time_ = p.as_double();
             else if (n == "stop_distance_target") stop_distance_target_ = p.as_double();
             else if (n == "crosswalk_distance_target") crosswalk_distance_target_ = p.as_double();
+            else if (n == "recovery_bias") recovery_bias_ = p.as_double();
             RCLCPP_INFO(get_logger(), "Param '%s' = %s", n.c_str(), p.value_to_string().c_str());
         }
         return result;
