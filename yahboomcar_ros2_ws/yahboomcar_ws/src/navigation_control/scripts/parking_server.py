@@ -211,115 +211,7 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   </div>
 </div>
 
-<div class="panel">
-  <h2>Parking Parameters</h2>
-
-  <div class="param-group">
-    <label>Min Gap (m) <span class="val" id="v_min_gap">0.15</span></label>
-    <div class="slider-row">
-      <input type="range" id="min_gap" min="0.08" max="0.50" step="0.01" value="0.15"
-             oninput="updateParam(this,'min_gap')">
-      <input type="number" id="n_min_gap" min="0.08" max="0.50" step="0.01" value="0.15"
-             onchange="syncParam('min_gap',this.value)">
-    </div>
-    <div class="hint">Distancia minima entre clusters para considerar hueco (ley de cosenos)</div>
-  </div>
-
-  <div class="param-group">
-    <label>Approach Speed (m/s) <span class="val" id="v_approach_speed">0.10</span></label>
-    <div class="slider-row">
-      <input type="range" id="approach_speed" min="0.05" max="0.25" step="0.01" value="0.10"
-             oninput="updateParam(this,'approach_speed')">
-      <input type="number" id="n_approach_speed" min="0.05" max="0.25" step="0.01" value="0.10"
-             onchange="syncParam('approach_speed',this.value)">
-    </div>
-    <div class="hint">Velocidad durante maniobra (reversa, ajuste, entrada)</div>
-  </div>
-
-  <div class="param-group">
-    <label>Turn Steer <span class="val" id="v_turn_steer">0.765</span></label>
-    <div class="slider-row">
-      <input type="range" id="turn_steer" min="0.2" max="1.5" step="0.005" value="0.765"
-             oninput="updateParam(this,'turn_steer')">
-      <input type="number" id="n_turn_steer" min="0.2" max="1.5" step="0.005" value="0.765"
-             onchange="syncParam('turn_steer',this.value)">
-    </div>
-    <div class="hint">Angular.z durante reversa y ajuste (mas alto = giro mas cerrado)</div>
-  </div>
-
-  <div class="param-group">
-    <label>Pull-out Max Time (s) <span class="val" id="v_pullout_max_time">8.00</span></label>
-    <div class="slider-row">
-      <input type="range" id="pullout_max_time" min="3.0" max="15.0" step="0.5" value="8.00"
-             oninput="updateParam(this,'pullout_max_time')">
-      <input type="number" id="n_pullout_max_time" min="3.0" max="15.0" step="0.1" value="8.00"
-             onchange="syncParam('pullout_max_time',this.value)">
-    </div>
-    <div class="hint">Safety timeout de pull-out (transicion real es por LiDAR)</div>
-  </div>
-
-  <div class="param-group">
-    <label>Pause Time (s) <span class="val" id="v_pause_time">0.40</span></label>
-    <div class="slider-row">
-      <input type="range" id="pause_time" min="0.1" max="1.5" step="0.1" value="0.40"
-             oninput="updateParam(this,'pause_time')">
-      <input type="number" id="n_pause_time" min="0.1" max="1.5" step="0.1" value="0.40"
-             onchange="syncParam('pause_time',this.value)">
-    </div>
-    <div class="hint">Pausa entre fases de maniobra (estabiliza el robot)</div>
-  </div>
-
-  <div class="param-group">
-    <label>Target Depth (m) <span class="val" id="v_target_depth">0.12</span></label>
-    <div class="slider-row">
-      <input type="range" id="target_depth" min="0.06" max="0.25" step="0.01" value="0.12"
-             oninput="updateParam(this,'target_depth')">
-      <input type="number" id="n_target_depth" min="0.06" max="0.25" step="0.01" value="0.12"
-             onchange="syncParam('target_depth',this.value)">
-    </div>
-    <div class="hint">Distancia LiDAR-pared para parar (LiDAR a 5cm de la orilla)</div>
-  </div>
-
-  <div class="param-group">
-    <label>K Center <span class="val" id="v_k_center">0.50</span></label>
-    <div class="slider-row">
-      <input type="range" id="k_center" min="0.0" max="2.0" step="0.05" value="0.50"
-             oninput="updateParam(this,'k_center')">
-      <input type="number" id="n_k_center" min="0.0" max="2.0" step="0.01" value="0.50"
-             onchange="syncParam('k_center',this.value)">
-    </div>
-    <div class="hint">Ganancia de centrado izq/der durante DRIVE_IN (0=sin centrado)</div>
-  </div>
-
-  <div class="param-group">
-    <label>Scan Dist Max (m) <span class="val" id="v_scan_dist_max">0.60</span></label>
-    <div class="slider-row">
-      <input type="range" id="scan_dist_max" min="0.20" max="1.00" step="0.05" value="0.60"
-             oninput="updateParam(this,'scan_dist_max')">
-      <input type="number" id="n_scan_dist_max" min="0.20" max="1.00" step="0.01" value="0.60"
-             onchange="syncParam('scan_dist_max',this.value)">
-    </div>
-    <div class="hint">Rango maximo derecha (filtra pared del fondo a ~80cm)</div>
-  </div>
-
-  <div class="param-group">
-    <label>Max Speed (m/s) <span class="val" id="v_max_speed">0.18</span></label>
-    <div class="slider-row">
-      <input type="range" id="max_speed" min="0.05" max="0.35" step="0.01" value="0.18"
-             oninput="updateParam(this,'max_speed')">
-      <input type="number" id="n_max_speed" min="0.05" max="0.35" step="0.01" value="0.18"
-             onchange="syncParam('max_speed',this.value)">
-    </div>
-    <div class="hint">Velocidad en recta durante lane following</div>
-  </div>
-
-  <div class="status" id="status"></div>
-  <button class="save-btn" id="saveBtn" onclick="saveConfig()">Save Configuration</button>
-</div>
-
 <script>
-let debounceTimers = {};
-
 function toggleProcessing(enabled) {
   let label = document.getElementById('procLabel');
   fetch('/toggle_processing', {
@@ -355,48 +247,6 @@ function navControl(action) {
   .catch(() => { st.textContent = 'ERROR'; st.className = 'nav-status stopped'; });
 }
 
-function syncParam(name, value) {
-  let slider = document.getElementById(name);
-  let numInput = document.getElementById('n_' + name);
-  let valSpan = document.getElementById('v_' + name);
-  if (slider) slider.value = value;
-  if (numInput) numInput.value = value;
-  if (valSpan) valSpan.textContent = parseFloat(value).toFixed(2);
-  clearTimeout(debounceTimers[name]);
-  debounceTimers[name] = setTimeout(() => {
-    let val = parseFloat(value);
-    fetch('/set_param', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({name: name, value: val})
-    })
-    .then(r => r.json())
-    .then(d => {
-      let st = document.getElementById('status');
-      if (d.ok) {
-        st.textContent = '\\u2713 ' + name + ' = ' + val;
-        st.style.color = '#3fb950';
-        fetch('/save_config', { method: 'POST' });
-      } else {
-        st.textContent = '\\u2717 ' + (d.message || 'error');
-        st.style.color = '#f85149';
-      }
-    }).catch(() => { document.getElementById('status').textContent = 'Connection error'; });
-  }, 150);
-}
-function updateParam(el, name) { syncParam(name, el.value); }
-
-function saveConfig() {
-  let btn = document.getElementById('saveBtn');
-  btn.className = 'save-btn'; btn.textContent = 'Saving...';
-  fetch('/save_config', { method: 'POST' })
-    .then(r => r.json())
-    .then(d => {
-      btn.className = d.ok ? 'save-btn saved' : 'save-btn';
-      btn.textContent = d.ok ? '\\u2713 Saved!' : '\\u2717 Failed';
-      setTimeout(() => { btn.className = 'save-btn'; btn.textContent = 'Save Configuration'; }, 3000);
-    });
-}
 
 let currentCW = true;
 let currentSR = true;
@@ -653,17 +503,9 @@ class ParkingServerNode(Node):
             'scan_dist_max': 0.60, 'max_speed': 0.25,
         }
 
-        # Load saved config
-        if os.path.exists(CONFIG_FILE):
-            try:
-                with open(CONFIG_FILE) as f:
-                    saved = json.load(f)
-                for k in self.PARAM_NAMES:
-                    if k in saved:
-                        self._param_cache[k] = saved[k]
-                self.get_logger().info(f'Loaded config from {CONFIG_FILE}')
-            except Exception as e:
-                self.get_logger().error(f'Error loading config: {e}')
+        # NOTE: Saved config disabled — params come ONLY from source code defaults
+        # in MasterParking.cpp declare_parameter() calls. Web UI is read-only
+        # (no tuning sliders) to avoid conflicts.
 
         # Subscriptions
         self.create_subscription(Image, '/lane_detection/debug_image', self._lane_cb, 5)
@@ -678,20 +520,7 @@ class ParkingServerNode(Node):
             SetParameters, '/line_detection/set_parameters')
         self._lock = threading.Lock()
 
-        # Apply saved config after 3s
-        self.create_timer(3.0, self._apply_saved_config_once)
-        self._config_applied = False
-
-        self.get_logger().info('Parking server on port 8085')
-
-    def _apply_saved_config_once(self):
-        if self._config_applied:
-            return
-        self._config_applied = True
-        for name, value in self._param_cache.items():
-            ok, msg = self.set_remote_param(name, value)
-            if ok:
-                self.get_logger().info(f'  Restored {name} = {value}')
+        self.get_logger().info('Parking server on port 8085 (read-only: params from source code)')
 
     def _lane_cb(self, msg):
         try:
