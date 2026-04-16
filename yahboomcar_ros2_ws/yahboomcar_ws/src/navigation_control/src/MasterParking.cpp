@@ -28,6 +28,7 @@
 #include <std_msgs/msg/float32.hpp>
 #include <std_msgs/msg/float32_multi_array.hpp>
 #include <sensor_msgs/msg/laser_scan.hpp>
+#include <sensor_msgs/msg/imu.hpp>
 #include <rcl_interfaces/msg/set_parameters_result.hpp>
 #include <chrono>
 #include <cmath>
@@ -81,7 +82,12 @@ public:
         declare_parameter("post_pass_drive", 0.50);      // CW
         declare_parameter("ccw_post_pass_drive", 0.25); // CCW
         declare_parameter("pause_time", 0.4);
-        declare_parameter("k_center", 0.5);
+        declare_parameter("k_center", 0.5);       // CW
+        declare_parameter("ccw_k_center", 0.5);   // CCW (calibrar por separado)
+        declare_parameter("p1_time", 3.5);              // CW: P1 max duration (safety, IMU should trigger first)
+        declare_parameter("ccw_p1_time", 3.5);          // CCW: P1 max duration (safety)
+        declare_parameter("p1_target_angle", 1.57);     // CW: end P1 when IMU rotation >= X rad (1.57 = 90°)
+        declare_parameter("ccw_p1_target_angle", 1.57); // CCW: end P1 when IMU rotation >= X rad (1.57 = 90°)
         declare_parameter("pullout_max_time", 8.0);   // safety timeout only
         declare_parameter("target_depth", 0.12);
 
@@ -115,6 +121,19 @@ public:
         sub_scan_ = create_subscription<sensor_msgs::msg::LaserScan>(
             "/scan", 1,
             [this](sensor_msgs::msg::LaserScan::SharedPtr m) { scan_ = m; });
+        sub_imu_ = create_subscription<sensor_msgs::msg::Imu>(
+            "/imu/data_raw", 10,
+            [this](sensor_msgs::msg::Imu::SharedPtr m) {
+                auto now = steady_clock::now();
+                if (imu_initialized_) {
+                    double dt = duration<double>(now - imu_last_time_).count();
+                    if (dt > 0 && dt < 0.1) {  // sanity: ignore huge gaps
+                        yaw_integral_ += m->angular_velocity.z * dt;
+                    }
+                }
+                imu_last_time_ = now;
+                imu_initialized_ = true;
+            });
 
         pcb_ = add_on_set_parameters_callback(
             [this](const std::vector<rclcpp::Parameter>& ps) { return onParam(ps); });
@@ -159,7 +178,12 @@ private:
         ppd_  = cw_ ? get_parameter("post_pass_drive").as_double()
                      : get_parameter("ccw_post_pass_drive").as_double();
         pst_  = get_parameter("pause_time").as_double();
-        kc_   = get_parameter("k_center").as_double();
+        kc_   = cw_ ? get_parameter("k_center").as_double()
+                    : get_parameter("ccw_k_center").as_double();
+        p1t_  = cw_ ? get_parameter("p1_time").as_double()
+                    : get_parameter("ccw_p1_time").as_double();
+        p1ta_ = cw_ ? get_parameter("p1_target_angle").as_double()
+                    : get_parameter("ccw_p1_target_angle").as_double();
         pomx_ = get_parameter("pullout_max_time").as_double();
         td_   = get_parameter("target_depth").as_double();
         po_sector_near_    = get_parameter("pullout_sector_near").as_double();
@@ -191,8 +215,14 @@ private:
                     ts_ = ts_slots_[ts_idx()];  // load from new slot
                     ppd_ = cw_ ? get_parameter("post_pass_drive").as_double()
                                : get_parameter("ccw_post_pass_drive").as_double();
-                    RCLCPP_INFO(get_logger(), "Sentido: %s — bias=%.3f turn=%.3f ppd=%.2f [slot %d]",
-                                cw_ ? "HORARIO" : "ANTIHORARIO", sb_, ts_, ppd_, ts_idx());
+                    kc_ = cw_ ? get_parameter("k_center").as_double()
+                              : get_parameter("ccw_k_center").as_double();
+                    p1t_ = cw_ ? get_parameter("p1_time").as_double()
+                               : get_parameter("ccw_p1_time").as_double();
+                    p1ta_ = cw_ ? get_parameter("p1_target_angle").as_double()
+                                : get_parameter("ccw_p1_target_angle").as_double();
+                    RCLCPP_INFO(get_logger(), "Sentido: %s — bias=%.3f turn=%.3f ppd=%.2f kc=%.2f p1=%.2fs p1ta=%.0f° [slot %d]",
+                                cw_ ? "HORARIO" : "ANTIHORARIO", sb_, ts_, ppd_, kc_, p1t_, p1ta_, ts_idx());
                 }
             }
             else if (n == "scan_right") {
@@ -218,7 +248,12 @@ private:
             else if (n == "turn_steer") { ts_ = p.as_double(); ts_slots_[ts_idx()] = ts_; }
             else if (n == "post_pass_drive")   ppd_ = p.as_double();
             else if (n == "pause_time")         pst_ = p.as_double();
-            else if (n == "k_center")           kc_  = p.as_double();
+            else if (n == "k_center")     { if (cw_) kc_  = p.as_double(); }
+            else if (n == "ccw_k_center") { if (!cw_) kc_ = p.as_double(); }
+            else if (n == "p1_time")      { if (cw_) p1t_ = p.as_double(); }
+            else if (n == "ccw_p1_time")  { if (!cw_) p1t_ = p.as_double(); }
+            else if (n == "p1_target_angle")      { if (cw_) p1ta_ = p.as_double(); }
+            else if (n == "ccw_p1_target_angle")  { if (!cw_) p1ta_ = p.as_double(); }
             else if (n == "pullout_max_time")   pomx_ = p.as_double();
             else if (n == "target_depth")       td_  = p.as_double();
             else if (n == "pullout_sector_near")    po_sector_near_ = p.as_double();
@@ -348,6 +383,7 @@ private:
     void beginPassing() {
         pass_phase_ = 0;
         pass_count_ = 0;
+        gap_time_ = steady_clock::now();  // BUG FIX: resetear para que ppd_ cuente desde detection
         go(ParkState::PASSING);
     }
     void resetScan() {
@@ -468,9 +504,10 @@ private:
                 stp();
                 pullout_phase_ = 1;
                 phase_t0_ = steady_clock::now();
+                yaw_p1_start_ = yaw_integral_;  // snapshot for P1 rotation measurement
                 RCLCPP_INFO(get_logger(),
-                    "PULL_OUT P0->P1: reverse done (%.1fs) car2=[%.2fm@%.0f°] -> FORWARD TURN",
-                    dtS(), car2.d, car2.a);
+                    "PULL_OUT P0->P1: reverse done (%.1fs) car2=[%.2fm@%.0f°] yaw0=%.2frad -> FORWARD TURN",
+                    dtS(), car2.d, car2.a, yaw_p1_start_);
             }
 
             if (it_ % 10 == 0)
@@ -487,14 +524,20 @@ private:
 
             pub(ms_, sign * ts_);  // max speed for more forward travel
 
-            // Transition: after 3.0s
-            if (ph_t >= 3.0) {
+            // IMU yaw integration: end P1 when robot rotates exactly p1ta_ radians
+            // (default 1.57 rad = 90°). Time fallback for safety.
+            double rotated = std::abs(yaw_integral_ - yaw_p1_start_);
+            bool rotation_reached = (rotated >= p1ta_);
+            bool time_up = (ph_t >= p1t_);
+
+            if (rotation_reached || time_up) {
                 stp();
                 pullout_phase_ = 2;
                 phase_t0_ = steady_clock::now();
                 RCLCPP_INFO(get_logger(),
-                    "PULL_OUT P1->P2: forward turn done (%.1fs) car2=[%.2fm@%.0f°] -> REVERSE IN",
-                    ph_t, car2.d, car2.a);
+                    "PULL_OUT P1->P2: done (%s %.1fs rot=%.2frad=%.0f°) car2=[%.2fm@%.0f°] -> REVERSE IN",
+                    rotation_reached ? "IMU" : "TIME", ph_t, rotated, rotated * 180.0 / M_PI,
+                    car2.d, car2.a);
             }
 
             if (it_ % 10 == 0)
@@ -553,13 +596,28 @@ private:
     }
 
     // ═══════════════════════════════════════════════════════════
-    // DRIVE_IN: center servo + reverse straight 3s into the gap
+    // DRIVE_IN: reverse into gap with L/R centering correction
+    //
+    // Problem: after K-turn the robot may enter the gap at an angle or
+    // offset (typically toward car2 side due to P1 over-rotation).
+    // Fix: use L/R LiDAR balance to steer rear away from the closer
+    // carrito, keeping the robot centered in the gap during reverse.
+    //
+    // Sign: Yahboom reverse convention pub(-speed, +steer) → rear goes
+    // right. So when LEFT sensor sees closer (ld_ < rd_) we want rear
+    // to go right → steer positive → formula: kc * (rd_ - ld_).
     // ═══════════════════════════════════════════════════════════
     void doDriveIn() {
         // 0.3s center servo
         if (dtS() < 0.3) { stp(); return; }
-        // Reverse straight until both sides detect carritos
-        pub(-as_ * 0.6, 0.0);
+
+        // Centering correction: steer rear AWAY from the closer carrito
+        double steer = 0.0;
+        if (ld_ > 0.05 && rd_ > 0.05 && ld_ < 2.0 && rd_ < 2.0) {
+            steer = kc_ * (rd_ - ld_);
+            steer = std::clamp(steer, -0.3, 0.3);
+        }
+        pub(-as_ * 0.6, steer);
 
         if (ld_ < 0.30 && rd_ < 0.30) {
             stp();
@@ -577,8 +635,8 @@ private:
         }
 
         if (it_ % 10 == 0)
-            RCLCPP_INFO(get_logger(), "DRIVE_IN: reversing t=%.1f L=%.2f R=%.2f",
-                        dtS(), ld_, rd_);
+            RCLCPP_INFO(get_logger(), "DRIVE_IN: t=%.1f L=%.2f R=%.2f steer=%.2f",
+                        dtS(), ld_, rd_, steer);
     }
 
     // ── Lane following (reused from SCANNING/PASSING) ─────────
@@ -629,10 +687,7 @@ private:
         const auto& s = *scan_;
         constexpr double R2D = 180.0 / M_PI;
 
-        // Convert to 0-360° (matching object_detection_parking convention)
-        // Zones: RIGHT=70-160, FRONT=160-200, LEFT=200-290
-        // CW (scan right): car2 in RIGHT zone 70-160
-        // CCW (scan left): car2 in LEFT zone 200-290
+        // Original sector — covers car2 in its initial position.
         double lo = sr_ ? 70.0  : 200.0;
         double hi = sr_ ? 160.0 : 290.0;
 
@@ -640,7 +695,7 @@ private:
         float min_a = -1;
         for (size_t i = 0; i < s.ranges.size(); i++) {
             float r = s.ranges[i];
-            if (r < 0.20f || r > 0.50f) continue;
+            if (r < 0.20f || r > 0.50f) continue;  // original
             double deg = (s.angle_min + i * s.angle_increment) * R2D;
             if (deg < 0) deg += 360.0;
             if (deg < lo || deg > hi) continue;
@@ -684,6 +739,13 @@ private:
     rclcpp::Subscription<std_msgs::msg::Float32>::SharedPtr sub_cf_;
     rclcpp::Subscription<std_msgs::msg::Float32MultiArray>::SharedPtr sub_zones_;
     rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr sub_scan_;
+    rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr sub_imu_;
+
+    // IMU yaw integration (for precise K-turn rotation measurement)
+    double yaw_integral_ = 0.0;      // total integrated yaw rate (rad)
+    double yaw_p1_start_ = 0.0;      // yaw_integral_ value at P1 start
+    steady_clock::time_point imu_last_time_;
+    bool imu_initialized_ = false;
     sensor_msgs::msg::LaserScan::SharedPtr scan_;
     rclcpp::TimerBase::SharedPtr timer_;
     OnSetParametersCallbackHandle::SharedPtr pcb_;
@@ -715,6 +777,7 @@ private:
     // PULL_OUT / DRIVE_IN state
     int pullout_count_ = 0;
     int pullout_phase_ = 0;  // 0=reverse straight, 1=forward turn, 2=reverse in
+    bool p1_car2_seen_ = false;  // track if car2 was visible during P1
     steady_clock::time_point phase_t0_ = steady_clock::now();
     double drive_dist_ = 0;
 
@@ -731,7 +794,7 @@ private:
     double mg_, sdmn_, sdmx_;
     int gcf_;
     // Params — maneuver
-    double as_, ts_, ppd_, pst_, kc_, pomx_, td_;
+    double as_, ts_, ppd_, pst_, kc_, pomx_, td_, p1t_, p1ta_;
     // Params — LiDAR-guided PULL_OUT
     double po_sector_near_, po_sector_far_, po_target_angle_;
     double po_k_steer_, po_aligned_thresh_;
