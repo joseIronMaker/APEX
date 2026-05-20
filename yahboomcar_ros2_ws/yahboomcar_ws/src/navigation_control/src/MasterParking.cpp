@@ -25,6 +25,7 @@
 #include <geometry_msgs/msg/twist.hpp>
 #include <geometry_msgs/msg/vector3.hpp>
 #include <std_msgs/msg/u_int8.hpp>
+#include <std_msgs/msg/int8.hpp>
 #include <std_msgs/msg/float32.hpp>
 #include <std_msgs/msg/float32_multi_array.hpp>
 #include <sensor_msgs/msg/laser_scan.hpp>
@@ -79,15 +80,32 @@ public:
         // Maneuver
         declare_parameter("approach_speed", 0.20);
         declare_parameter("turn_steer", 0.85);
-        declare_parameter("post_pass_drive", 0.50);      // CW
+        declare_parameter("post_pass_drive", 4.0);       // CW: drive 80cm past gap after car2 cleared (calibrated live, user req)
         declare_parameter("ccw_post_pass_drive", 0.25); // CCW
         declare_parameter("pause_time", 0.4);
         declare_parameter("k_center", 0.5);       // CW
         declare_parameter("ccw_k_center", 0.5);   // CCW (calibrar por separado)
-        declare_parameter("p1_time", 3.5);              // CW: P1 duration (time-based, calibrate per robot)
+        declare_parameter("p1_time", 2.5);              // CW: time-based P1 arc, calibrated live (user feedback)
         declare_parameter("ccw_p1_time", 3.75);         // CCW: calibrated sweet spot (3.5s→car1 sesgo, 4.0s→car2 sesgo)
-        declare_parameter("p1_target_angle", 10.0);     // CW: IMU rad target (>=10 disables, uses TIME)
-        declare_parameter("ccw_p1_target_angle", 10.0); // CCW: IMU rad target (>=10 disables, IMU too noisy)
+        declare_parameter("p1_target_angle", 10.0);     // CW: IMU DISABLED (user preferred time-based, more predictable)
+        declare_parameter("ccw_p1_target_angle", 10.0); // CCW: IMU rad target (>=10 disables, IMU too noisy in this case)
+        // Forward speed during P1 arc. 0ae9fb8 used ms_=0.25 which gave the
+        // most-tuned working result. Keep that as default; lower values
+        // (0.10) fall below the chassis deadband and the robot doesn't move.
+        declare_parameter("p1_speed", 0.25);
+        // Lane-following biases (ported from MasterSignals — best lane keeper)
+        declare_parameter("recovery_bias", 0.12);
+        declare_parameter("center_bias", 0.20);
+        declare_parameter("heading_center_thresh", 0.65);
+        // P0 adaptive: reverse until car2 reaches this angle range (right-rear).
+        // Eliminates PASSING-end variability. Falls back to time bounds.
+        // P0 adaptive — calibrated LIVE on real robot:
+        //   User feedback: less reverse; start arc while car2 still near
+        //   perpendicular so P1 ends near gap center (not at car1).
+        declare_parameter("p0_car2_target_min", 100.0);
+        declare_parameter("p0_car2_target_max", 110.0);
+        declare_parameter("p0_time_min", 0.3);
+        declare_parameter("p0_time_max", 1.0);
         declare_parameter("pullout_max_time", 8.0);   // safety timeout only
         declare_parameter("target_depth", 0.12);
 
@@ -115,6 +133,9 @@ public:
         sub_obs_ = create_subscription<geometry_msgs::msg::Vector3>(
             "/obstacle_summary", 10,
             [this](geometry_msgs::msg::Vector3::SharedPtr m) { fd_ = m->x; ld_ = m->y; rd_ = m->z; });
+        sub_recovery_ = create_subscription<std_msgs::msg::Int8>(
+            "/lane_detection/recovery_side", 1,
+            [this](std_msgs::msg::Int8::SharedPtr m) { recovery_side_ = m->data; });
         sub_zones_ = create_subscription<std_msgs::msg::Float32MultiArray>(
             "/obstacle_zones", 10,
             [this](std_msgs::msg::Float32MultiArray::SharedPtr m) { zd_ = m->data; });
@@ -174,7 +195,9 @@ private:
         as_   = get_parameter("approach_speed").as_double();
         ts_   = get_parameter("turn_steer").as_double();
         for (int i = 0; i < 4; i++) ts_slots_[i] = ts_;
+        ts_slots_[0] = 1.05;  // HD (horario+derecha): servo asymmetry compensation
         ts_slots_[3] = 1.05;  // AI (antihorario+izquierda): servo asymmetry compensation
+        ts_ = ts_slots_[ts_idx()];  // load active slot for current cw/sr combo
         ppd_  = cw_ ? get_parameter("post_pass_drive").as_double()
                      : get_parameter("ccw_post_pass_drive").as_double();
         pst_  = get_parameter("pause_time").as_double();
@@ -184,6 +207,14 @@ private:
                     : get_parameter("ccw_p1_time").as_double();
         p1ta_ = cw_ ? get_parameter("p1_target_angle").as_double()
                     : get_parameter("ccw_p1_target_angle").as_double();
+        p1s_ = get_parameter("p1_speed").as_double();
+        recovery_bias_ = get_parameter("recovery_bias").as_double();
+        center_bias_ = get_parameter("center_bias").as_double();
+        heading_center_thresh_ = get_parameter("heading_center_thresh").as_double();
+        p0_car2_target_min_ = get_parameter("p0_car2_target_min").as_double();
+        p0_car2_target_max_ = get_parameter("p0_car2_target_max").as_double();
+        p0_time_min_ = get_parameter("p0_time_min").as_double();
+        p0_time_max_ = get_parameter("p0_time_max").as_double();
         pomx_ = get_parameter("pullout_max_time").as_double();
         td_   = get_parameter("target_depth").as_double();
         po_sector_near_    = get_parameter("pullout_sector_near").as_double();
@@ -254,6 +285,11 @@ private:
             else if (n == "ccw_p1_time")  { if (!cw_) p1t_ = p.as_double(); }
             else if (n == "p1_target_angle")      { if (cw_) p1ta_ = p.as_double(); }
             else if (n == "ccw_p1_target_angle")  { if (!cw_) p1ta_ = p.as_double(); }
+            else if (n == "p1_speed")              p1s_ = p.as_double();
+            else if (n == "p0_car2_target_min") p0_car2_target_min_ = p.as_double();
+            else if (n == "p0_car2_target_max") p0_car2_target_max_ = p.as_double();
+            else if (n == "p0_time_min")        p0_time_min_ = p.as_double();
+            else if (n == "p0_time_max")        p0_time_max_ = p.as_double();
             else if (n == "pullout_max_time")   pomx_ = p.as_double();
             else if (n == "target_depth")       td_  = p.as_double();
             else if (n == "pullout_sector_near")    po_sector_near_ = p.as_double();
@@ -296,10 +332,12 @@ private:
     void go(ParkState s) {
         RCLCPP_INFO(get_logger(), "%s -> %s", S(st_), S(s));
         st_ = s; t0_ = steady_clock::now(); pausing_ = false;
+        resetCar2Tracking();
     }
     void goPause(ParkState s) {
         RCLCPP_INFO(get_logger(), "%s -> %s (pause %.1fs)", S(st_), S(s), pst_);
         st_ = s; t0_ = steady_clock::now(); pausing_ = true;
+        resetCar2Tracking();
     }
     double dtS() const {
         return duration_cast<milliseconds>(steady_clock::now() - t0_).count() / 1000.0;
@@ -452,18 +490,13 @@ private:
             }
         }
 
-        // GAP-based trigger: if ppd_ elapsed since GAP, go to PULL_OUT regardless of phase
-        {
-            double since_gap = duration_cast<milliseconds>(
-                steady_clock::now() - gap_time_).count() / 1000.0;
-            if (since_gap >= ppd_ && pass_phase_ >= 1) {
-                RCLCPP_INFO(get_logger(), "PASSING: gap+%.2fs >= ppd -> PULL_OUT (phase=%d)", since_gap, pass_phase_);
-                pullout_count_ = 0;
-                pullout_phase_ = 0;
-                goPause(ParkState::PULL_OUT);
-                return;
-            }
-        }
+        // (Removed: gap-based "since_gap >= ppd_" trigger that fired in
+        //  pass_phase_ == 1 — it cut PASSING immediately when both carritos
+        //  were detected in sim mode, before the robot could drive past
+        //  car2. PASSING now only exits via:
+        //    - phase 2: car2 cleared + ppd_ extra time (line above)
+        //    - phase 0: car2 hidden 3s = already behind
+        //    - safety: 15s total timeout)
 
         // Safety timeout
         if (dtS() > 15.0) {
@@ -495,19 +528,29 @@ private:
 
         switch (pullout_phase_) {
         case 0: {
-            // Phase 0: Reverse STRAIGHT — back up to gap level
+            // Phase 0: Reverse STRAIGHT — back up until car2 reaches the
+            // right-rear angle (135-150° in robot LiDAR frame). This makes
+            // the entry to P1 deterministic regardless of PASSING-end
+            // variability. If car2 is briefly lost (DBSCAN merge or sparse
+            // points), fall back to time bounds [p0_time_min, p0_time_max].
             pub(-as_, 0.0);
 
-            // Transition: after 2.0s
-            bool time_up = (dtS() >= 2.0);
-            if (time_up) {
+            bool car2_visible_in_target = (car2.d > 0
+                && car2.a >= p0_car2_target_min_
+                && car2.a <= p0_car2_target_max_);
+            bool time_min_ok = (dtS() >= p0_time_min_);
+            bool time_max_hit = (dtS() >= p0_time_max_);
+            bool transition = (car2_visible_in_target && time_min_ok) || time_max_hit;
+
+            if (transition) {
                 stp();
                 pullout_phase_ = 1;
                 phase_t0_ = steady_clock::now();
                 yaw_p1_start_ = yaw_integral_;  // snapshot for P1 rotation measurement
+                const char* reason = car2_visible_in_target ? "CAR2_ANGLE" : "MAX_TIME";
                 RCLCPP_INFO(get_logger(),
-                    "PULL_OUT P0->P1: reverse done (%.1fs) car2=[%.2fm@%.0f°] yaw0=%.2frad -> FORWARD TURN",
-                    dtS(), car2.d, car2.a, yaw_p1_start_);
+                    "PULL_OUT P0->P1: reverse done (%s %.1fs) car2=[%.2fm@%.0f°] yaw0=%.2frad -> FORWARD TURN",
+                    reason, dtS(), car2.d, car2.a, yaw_p1_start_);
             }
 
             if (it_ % 10 == 0)
@@ -516,13 +559,14 @@ private:
             break;
         }
         case 1: {
-            // Phase 1: Forward + full steer — swing rear toward gap
-            // CW: forward+left(+steer) → rear goes right(toward gap)
-            // CCW: forward+right(-steer) → rear goes left(toward gap)
+            // Phase 1 (REAR-FIRST): Forward + steer with sign aligned with
+            // direction. CW: forward+LEFT(+steer) → rear swings RIGHT toward
+            // gap. CCW mirror. Robot ends rotated 90° with rear facing gap;
+            // P2 then reverses straight back into the gap.
             double ph_t = duration_cast<milliseconds>(
                 steady_clock::now() - phase_t0_).count() / 1000.0;
 
-            pub(ms_, sign * ts_);  // max speed for more forward travel
+            pub(p1s_, sign * ts_);  // slow speed → tighter physical arc radius
 
             // IMU yaw integration: end P1 when robot rotates exactly p1ta_ radians
             // (default 1.57 rad = 90°). Time fallback for safety.
@@ -546,19 +590,27 @@ private:
             break;
         }
         case 2: {
-            // Phase 2: Reverse STRAIGHT into gap
+            // Phase 2: Reverse with L/R-balance centering (symmetric).
+            //
+            // Active only when BOTH carritos are visible in side LiDAR zones
+            // (ld_ < 0.50 AND rd_ < 0.50) — i.e. robot is already between
+            // them. This avoids the 0ae9fb8 bug where car2-only centering
+            // pushed robot wrong way when car2 reappeared at FOV edge.
+            //
+            // Yahboom Ackermann reverse convention:
+            //   +steer → rear-right → robot path curves east (in body frame)
+            //   -steer → rear-left  → robot path curves west
+            // If ld_ > rd_ : robot too close to RIGHT carrito → drift LEFT  → -steer
+            // If ld_ < rd_ : robot too close to LEFT carrito  → drift RIGHT → +steer
+            // Hence: steer = -gain * (ld_ - rd_)
             double ph_t = duration_cast<milliseconds>(
                 steady_clock::now() - phase_t0_).count() / 1000.0;
-
-            // Slight centering correction if car2 visible
             double steer = 0.0;
-            if (car2.d > 0) {
-                double target = sr_ ? 115.0 : 245.0;
-                double error = car2.a - target;
-                steer = -sign * po_k_steer_ * error;
-                steer = std::clamp(steer, -0.3, 0.3);
+            if (ld_ < 0.50 && rd_ < 0.50) {
+                double err = static_cast<double>(ld_ - rd_);
+                steer = std::clamp(-err * 0.5, -0.15, 0.15);
             }
-
+            (void)car2;  // car2 not used here — L/R is more robust
             pub(-as_ * 0.6, steer);
 
             // Both sides detect obstacle = parked
@@ -654,19 +706,36 @@ private:
                         dtS(), ld_, rd_, steer);
     }
 
-    // ── Lane following (reused from SCANNING/PASSING) ─────────
+    // ── Lane following (ported from MasterSignals — best lane keeper) ──
+    // Adds recovery_bias (ghost-lane) and center_bias (open-loop center push
+    // when lane lost or heading extreme). Same formula as MasterSignals.
+    double computeCenterBias() const {
+        double sign = cw_ ? -1.0 : 1.0;  // CW: center on RIGHT (negative steer)
+        if (ls_ == 2 || ls_ == 3) return sign * center_bias_;
+        double h = std::abs(static_cast<double>(hd_));
+        if (h > heading_center_thresh_) {
+            double excess = (h - heading_center_thresh_) /
+                            std::max(1e-3, 1.0 - heading_center_thresh_);
+            return sign * center_bias_ * std::min(1.0, excess);
+        }
+        return 0.0;
+    }
     double laneSteer() {
-        double cw = 1, hw = 1, cvw = 1;
+        double cw_w = 1, hw = 1, cvw = 1;
         switch (ls_) {
             case 0: break;
-            case 1: cw = 0.55; hw = 1.5; break;
-            case 2: cw = 0.15; hw = 1.0; cvw = 0.5; break;
-            case 3: cw = 0.65; hw = 1.15; cvw = 0.9; break;
+            case 1: cw_w = 0.55; hw = 1.5; break;
+            case 2: cw_w = 0.15; hw = 1.0; cvw = 0.5; break;
+            case 3: cw_w = 0.65; hw = 1.15; cvw = 0.9; break;
         }
+        double rec_bias = static_cast<double>(recovery_side_) * recovery_bias_;
+        double ctr_bias = computeCenterBias();
+        double s = kpc_ * cte_ * cw_w + kph_ * hd_ * hw + kff_ * cv_ * cvw
+                 + sb_ + rec_bias + ctr_bias;
+        // Confidence scales the PID part; open-loop biases stay unscaled
         double c = std::max(0.3, static_cast<double>(cf_));
-        double s = kpc_ * cte_ * cw + kph_ * hd_ * hw + kff_ * cv_ * cvw + sb_;
-        // Confidence scales correction but preserves bias
-        s = (s - sb_) * c + sb_;
+        double open_loop = sb_ + rec_bias + ctr_bias;
+        s = (s - open_loop) * c + open_loop;
         return std::clamp(s, -ma_, ma_);
     }
     void laneFull() {
@@ -697,27 +766,54 @@ private:
     // LiDAR convention: -180° to +180° (0=front, +90=left, -90=right)
     // CW (scan right): car2 on right → search -160° to -20°
     // CCW (scan left): car2 on left → search +20° to +160°
+    // Tracks car2 with persistence: once we've seen car2 at a high angle
+    // (rear-side), prefer subsequent readings near that angle. Prevents
+    // jumping to car1 (western carrito) when it enters scan range during
+    // P0 reverse. Resets when state changes.
+    float last_car2_angle_ = -1;
     RObj findCar2InScan() {
         if (!scan_) return {-1, -1};
         const auto& s = *scan_;
         constexpr double R2D = 180.0 / M_PI;
 
-        // Original sector — covers car2 in its initial position.
         double lo = sr_ ? 70.0  : 200.0;
         double hi = sr_ ? 160.0 : 290.0;
 
-        float min_r = 999;
-        float min_a = -1;
+        // Collect all candidate readings in sector
+        struct Hit { float r, a; };
+        std::vector<Hit> hits;
         for (size_t i = 0; i < s.ranges.size(); i++) {
             float r = s.ranges[i];
-            if (r < 0.20f || r > 0.50f) continue;  // original
+            if (r < 0.20f || r > 0.50f) continue;
             double deg = (s.angle_min + i * s.angle_increment) * R2D;
             if (deg < 0) deg += 360.0;
             if (deg < lo || deg > hi) continue;
-            if (r < min_r) { min_r = r; min_a = static_cast<float>(deg); }
+            hits.push_back({r, static_cast<float>(deg)});
         }
-        return (min_r < 900) ? RObj{min_r, min_a} : RObj{-1, -1};
+        if (hits.empty()) return {-1, -1};
+
+        // If we have history, prefer the hit closest in angle to last reading
+        // (cluster persistence). Otherwise use closest range.
+        Hit best = hits[0];
+        if (last_car2_angle_ > 0) {
+            float best_da = 999;
+            for (const auto& h : hits) {
+                float da = std::abs(h.a - last_car2_angle_);
+                if (da < best_da && da < 30.0f) {  // 30° max jump
+                    best_da = da; best = h;
+                }
+            }
+            if (best_da > 30.0f) {
+                // No close match — use closest range as fallback
+                for (const auto& h : hits) if (h.r < best.r) best = h;
+            }
+        } else {
+            for (const auto& h : hits) if (h.r < best.r) best = h;
+        }
+        last_car2_angle_ = best.a;
+        return {best.r, best.a};
     }
+    void resetCar2Tracking() { last_car2_angle_ = -1; }
 
     // All objects within scan range — any zone (for PULL_OUT + DRIVE_IN)
     std::vector<RObj> allObjsInRange() {
@@ -751,6 +847,7 @@ private:
     rclcpp::Publisher<std_msgs::msg::UInt8>::SharedPtr st_pub_;
     rclcpp::Subscription<geometry_msgs::msg::Vector3>::SharedPtr sub_lane_, sub_obs_;
     rclcpp::Subscription<std_msgs::msg::UInt8>::SharedPtr sub_ls_;
+    rclcpp::Subscription<std_msgs::msg::Int8>::SharedPtr sub_recovery_;
     rclcpp::Subscription<std_msgs::msg::Float32>::SharedPtr sub_cf_;
     rclcpp::Subscription<std_msgs::msg::Float32MultiArray>::SharedPtr sub_zones_;
     rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr sub_scan_;
@@ -809,7 +906,10 @@ private:
     double mg_, sdmn_, sdmx_;
     int gcf_;
     // Params — maneuver
-    double as_, ts_, ppd_, pst_, kc_, pomx_, td_, p1t_, p1ta_;
+    double as_, ts_, ppd_, pst_, kc_, pomx_, td_, p1t_, p1ta_, p1s_;
+    double recovery_bias_, center_bias_, heading_center_thresh_;
+    double p0_car2_target_min_, p0_car2_target_max_, p0_time_min_, p0_time_max_;
+    int8_t recovery_side_ = 0;
     // Params — LiDAR-guided PULL_OUT
     double po_sector_near_, po_sector_far_, po_target_angle_;
     double po_k_steer_, po_aligned_thresh_;

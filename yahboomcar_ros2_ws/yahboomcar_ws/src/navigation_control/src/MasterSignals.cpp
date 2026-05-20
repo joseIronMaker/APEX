@@ -142,9 +142,11 @@ private:
     double approach_speed_;   // speed during approach (slow crawl)
     double lost_sight_time_;       // stop sign: seconds without seeing before stop
     double cross_lost_sight_time_; // crosswalk: same but shorter (ground marking)
-    double stop_distance_target_;       // m — kept for API compat (unused by stop sign FSM now)
+    double stop_distance_target_;       // m — stop when stop-sign distance <= this
     double crosswalk_distance_target_;  // m — stop when crosswalk closer than this
     double recovery_bias_;              // steer bias when ghost lane detected
+    double center_bias_;                // open-loop bias toward loop center when lost
+    double heading_center_thresh_;      // |heading| above this triggers center bias
 
     // --- Counters (for scoring info) ---
     int stop_sign_count_ = 0;
@@ -160,7 +162,7 @@ public:
         declare_parameter("min_speed", 0.08);
         declare_parameter("kv_curve", 0.85);
         declare_parameter("max_angular", 1.0);
-        declare_parameter("steer_bias", -0.04);
+        declare_parameter("steer_bias", -0.02);
         declare_parameter("ccw_steer_bias", 0.08);
         declare_parameter("clockwise", true);
         declare_parameter("enabled", false);
@@ -178,14 +180,20 @@ public:
         declare_parameter("cross_lost_sight_time", 0.75); // crosswalk: ground marking disappears sooner
 
         // Distance triggers (per reglamento Prueba 1: stop within 30cm)
-        // stop_distance_target unused now (stop sign uses constant-crawl FSM)
-        // but kept declared for API compatibility.
+        // Stop-sign: primary trigger — LOST_SIGHT / MAX_TIME are fallbacks.
+        // Crosswalk: primary trigger — stop before reaching marking.
         declare_parameter("stop_distance_target", 0.30);
-        declare_parameter("crosswalk_distance_target", 0.10);  // tuned: stop just before crosswalk center
+        declare_parameter("crosswalk_distance_target", 0.10);
 
         // Ghost-lane recovery bias: corrective steer when U-Net mask has
         // dispersion (overlapping track curves). Matches P2 obstacles.
         declare_parameter("recovery_bias", 0.12);
+        // Open-loop center bias: when the lane is lost (NO_LINES /
+        // RECOVERING) or heading is extreme, push steer toward the loop
+        // center (right for CW, left for CCW). Works as a safety net on
+        // external curves where the outer line leaves the frame.
+        declare_parameter("center_bias", 0.20);
+        declare_parameter("heading_center_thresh", 0.65);
 
         load_params();
 
@@ -551,6 +559,28 @@ private:
     }
 
     // ============================================================
+    // Open-loop bias toward loop center.
+    // CW loop → center is on the RIGHT of the robot → negative steer.
+    // CCW loop → center is on the LEFT  → positive steer.
+    // Active when lane state is NO_LINES (2) or RECOVERING (3), or when
+    // the heading estimate is extreme (|heading| > threshold). Scales
+    // with the excess heading so mild inclinations don't push us around.
+    // ============================================================
+    double compute_center_bias() const {
+        double sign = clockwise_ ? -1.0 : 1.0;
+        if (lane_state_ == 2 || lane_state_ == 3) {
+            return sign * center_bias_;
+        }
+        double h = std::abs(heading_);
+        if (h > heading_center_thresh_) {
+            double excess = (h - heading_center_thresh_) /
+                            std::max(1e-3, 1.0 - heading_center_thresh_);
+            return sign * center_bias_ * std::min(1.0, excess);
+        }
+        return 0.0;
+    }
+
+    // ============================================================
     // Lane following — identical to Master.cpp
     // ============================================================
     void lane_follow(double speed_scale = 1.0) {
@@ -564,14 +594,16 @@ private:
 
         // Ghost-lane recovery bias (overlapping track curves)
         double rec_bias = static_cast<double>(recovery_side_) * recovery_bias_;
+        double ctr_bias = compute_center_bias();
 
         double steer = kp_cte_ * cte_ * cte_w
                      + kp_heading_ * heading_ * head_w
                      + kff_ * curvature_ * curv_w
-                     + steer_bias_ + rec_bias;
+                     + steer_bias_ + rec_bias + ctr_bias;
 
         float conf_scale = std::max(0.3f, confidence_);
-        steer = (steer - steer_bias_ - rec_bias) * conf_scale + steer_bias_ + rec_bias;
+        double open_loop = steer_bias_ + rec_bias + ctr_bias;
+        steer = (steer - open_loop) * conf_scale + open_loop;
         steer = std::clamp(steer, -max_angular_, max_angular_);
 
         double speed = max_speed_;
@@ -604,14 +636,16 @@ private:
         }
 
         double rec_bias = static_cast<double>(recovery_side_) * recovery_bias_;
+        double ctr_bias = compute_center_bias();
 
         double steer = kp_cte_ * cte_ * cte_w
                      + kp_heading_ * heading_ * head_w
                      + kff_ * curvature_ * curv_w
-                     + steer_bias_ + rec_bias;
+                     + steer_bias_ + rec_bias + ctr_bias;
 
         float conf_scale = std::max(0.3f, confidence_);
-        steer = (steer - steer_bias_ - rec_bias) * conf_scale + steer_bias_ + rec_bias;
+        double open_loop = steer_bias_ + rec_bias + ctr_bias;
+        steer = (steer - open_loop) * conf_scale + open_loop;
         steer = std::clamp(steer, -max_angular_, max_angular_);
 
         // Safety gate
@@ -660,6 +694,8 @@ private:
         stop_distance_target_ = get_parameter("stop_distance_target").as_double();
         crosswalk_distance_target_ = get_parameter("crosswalk_distance_target").as_double();
         recovery_bias_ = get_parameter("recovery_bias").as_double();
+        center_bias_ = get_parameter("center_bias").as_double();
+        heading_center_thresh_ = get_parameter("heading_center_thresh").as_double();
     }
 
     rcl_interfaces::msg::SetParametersResult on_param_change(
@@ -708,6 +744,8 @@ private:
             else if (n == "stop_distance_target") stop_distance_target_ = p.as_double();
             else if (n == "crosswalk_distance_target") crosswalk_distance_target_ = p.as_double();
             else if (n == "recovery_bias") recovery_bias_ = p.as_double();
+            else if (n == "center_bias") center_bias_ = p.as_double();
+            else if (n == "heading_center_thresh") heading_center_thresh_ = p.as_double();
             RCLCPP_INFO(get_logger(), "Param '%s' = %s", n.c_str(), p.value_to_string().c_str());
         }
         return result;

@@ -10,7 +10,7 @@ Mismos topics, mismos parametros, mismo Master.cpp — solo cambia la deteccion 
 - Robot Yahboom ROSMASTER-A1 con Jetson Orin Nano Super encendido
 - SSH: `jetson@192.168.0.187` (password: `yahboom`)
 - `sshpass` instalado en WSL
-- TensorRT engine: `~/lane_model/unet_v41_lane_fp16.engine` (U-Net v4, ya generado)
+- TensorRT engine: `~/lane_model/unet_v43_lane_fp16.engine` (U-Net v43 fine-tuned, ya generado)
 
 ---
 
@@ -74,7 +74,7 @@ Debe mostrar `average rate: ~7-10`.
 ```bash
 # U-Net lane detection (C++ TensorRT)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run lane_detection image_subscriber_dl --ros-args -p engine_path:=/home/jetson/lane_model/unet_v41_lane_fp16.engine -p enable_web_view:=true -p headless:=true' > /tmp/dl_lane.log 2>&1 &"
+  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run lane_detection image_subscriber_dl --ros-args -p engine_path:=/home/jetson/lane_model/unet_v43_lane_fp16.engine -p enable_web_view:=true -p headless:=true' > /tmp/dl_lane.log 2>&1 &"
 
 # Object detection (LiDAR)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
@@ -82,7 +82,7 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
 
 # Master obstacles
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run navigation_control master_obstacles --ros-args -p kp_cte:=1.7 -p kp_heading:=0.35 -p kff:=0.0 -p max_speed:=0.25 -p min_speed:=0.08 -p steer_bias:=-0.04 -p lane_change_time:=3.25 -p enabled:=false' > /tmp/master.log 2>&1 &"
+  "nohup bash -c 'source /opt/ros/humble/setup.bash && source /home/jetson/yahboomcar_ros2_ws/yahboomcar_ws/install/setup.bash && ros2 run navigation_control master_obstacles --ros-args -p enabled:=false' > /tmp/master.log 2>&1 &"
 
 # Web UI (puerto 8084)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
@@ -210,7 +210,7 @@ Verificar que la camara publica (Paso 3). Verificar log del DL:
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
   "tail -20 /tmp/dl_lane.log"
 ```
-Si dice "Failed to load U-Net engine", verificar que existe `~/lane_model/unet_v41_lane_fp16.engine`.
+Si dice "Failed to load U-Net engine", verificar que existe `~/lane_model/unet_v43_lane_fp16.engine`.
 
 ### Ver logs
 ```bash
@@ -255,11 +255,13 @@ sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
 ```bash
 # Copiar ONNX desde PC de entrenamiento
 sshpass -p 'yahboom' scp -o StrictHostKeyChecking=no \
-  /home/jose/APEX/unet_training/models/v4/output/unet_v4_lane.onnx \
-  /home/jose/APEX/unet_training/models/v4/output/unet_v4_lane.onnx.data \
-  jetson@192.168.0.187:~/lane_model/
+  /home/jose/APEX/unet_training/models/v4/output_v43_ft/output_v43_ft/unet_v4_lane.onnx \
+  jetson@192.168.0.187:/home/jetson/lane_model/unet_v43_lane.onnx
+sshpass -p 'yahboom' scp -o StrictHostKeyChecking=no \
+  /home/jose/APEX/unet_training/models/v4/output_v43_ft/output_v43_ft/unet_v4_lane.onnx.data \
+  jetson@192.168.0.187:/home/jetson/lane_model/unet_v43_lane.onnx.data
 
 # Convertir a TensorRT en el Jetson (~2 min)
 sshpass -p 'yahboom' ssh -o StrictHostKeyChecking=no jetson@192.168.0.187 \
-  "/usr/src/tensorrt/bin/trtexec --onnx=/home/jetson/lane_model/unet_v4_lane.onnx --saveEngine=/home/jetson/lane_model/unet_v41_lane_fp16.engine --fp16"
+  "/usr/src/tensorrt/bin/trtexec --onnx=/home/jetson/lane_model/unet_v43_lane.onnx --saveEngine=/home/jetson/lane_model/unet_v43_lane_fp16.engine --fp16"
 ```

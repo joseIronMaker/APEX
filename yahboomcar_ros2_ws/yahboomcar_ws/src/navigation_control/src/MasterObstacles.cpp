@@ -112,6 +112,7 @@ private:
     int left_clear_count_ = 0;
     std::chrono::steady_clock::time_point state_entry_time_;
     double obstacle_passed_time_ = -1.0;  // time (in state) when obstacle was detected as passed
+    std::chrono::steady_clock::time_point obstacle_last_seen_time_;  // last time tracked obstacle was matched
     std::vector<float> zones_data_;  // raw cluster data from /obstacle_zones
 
     // Lane change progress (handles blocking by oncoming traffic)
@@ -133,7 +134,15 @@ private:
     double return_lane_change_time_; // seconds of open-loop steering for RETURNING (separate from PASSING)
     double return_lane_change_steer_; // angular vel for RETURNING (separate from PASSING)
     double post_pass_delay_;    // seconds to keep driving after detecting obstacle passed
+    double obstacle_lost_timeout_; // s without seeing tracked obstacle -> force RETURNING
+    bool   dynamic_passing_;       // skip SLOWING/STOPPED when pass lane clear
+    double passing_boost_speed_;   // m/s burst in pass lane after lane change
+    double passing_boost_delay_;    // seconds to hold boost speed
+    double boost_homeward_steer_;  // open-loop steer toward home lane during boost
+    double lane_change_speed_;     // m/s during open-loop lane change (literal)
     double recovery_bias_;      // steer bias when ghost lane detected (overlapping curves)
+    double center_bias_;        // open-loop bias toward loop center when lost
+    double heading_center_thresh_; // |heading| above this triggers center bias
 
 public:
     MasterObstacles() : Node("master_control") {
@@ -141,29 +150,53 @@ public:
         this->declare_parameter("kp_cte", 1.7);
         this->declare_parameter("kp_heading", 0.35);
         this->declare_parameter("kff", 0.0);
-        this->declare_parameter("max_speed", 0.25);
+        this->declare_parameter("max_speed", 0.30);
         this->declare_parameter("min_speed", 0.08);
         this->declare_parameter("kv_curve", 0.85);
         this->declare_parameter("max_angular", 1.0);
-        this->declare_parameter("steer_bias", -0.04);
+        this->declare_parameter("steer_bias", -0.01);
         this->declare_parameter("ccw_steer_bias", 0.08);
         this->declare_parameter("clockwise", true);
         this->declare_parameter("enabled", false);
 
         // Obstacle avoidance params
-        this->declare_parameter("slow_dist", 1.0);
+        this->declare_parameter("slow_dist", 0.60);
         this->declare_parameter("stop_dist", 0.6);
         this->declare_parameter("clear_dist", 0.65);
         this->declare_parameter("min_pass_time", 7.0);
-        this->declare_parameter("lane_change_time", 2.0);
-        this->declare_parameter("lane_change_steer", 0.5);
+        this->declare_parameter("lane_change_time", 3.0);
+        this->declare_parameter("lane_change_steer", 0.37);
         this->declare_parameter("return_lane_change_time", 2.5);
-        this->declare_parameter("return_lane_change_steer", 0.4);
-        this->declare_parameter("post_pass_delay", 1.0);
+        this->declare_parameter("return_lane_change_steer", 0.37);
+        this->declare_parameter("post_pass_delay", 0.0);
+        // While PASSING: if the tracked obstacle isn't matched for this
+        // many seconds, force transition to RETURNING (lost-sight fallback).
+        this->declare_parameter("obstacle_lost_timeout", 4.0);
+        // Dynamic mode: skip SLOWING/STOPPED when pass lane is clear and
+        // boost speed in the pass lane so we overtake moving obstacles.
+        // Sequence after lane-change open-loop completes:
+        //   t < passing_boost_delay  → cruise at max_speed (settle)
+        //   t >= passing_boost_delay → boost to passing_boost_speed
+        this->declare_parameter("dynamic_passing", true);
+        this->declare_parameter("passing_boost_speed", 0.68);
+        this->declare_parameter("passing_boost_delay", 2.5);
+        // While in the boost phase, add a small steer toward the home lane
+        // (CW=right, CCW=left). Helps keep the robot centered while the
+        // lane-following PID has to compensate for the acceleration.
+        this->declare_parameter("boost_homeward_steer", 0.05);
+        // Open-loop lane-change speed (literal, NOT scaled with max_speed).
+        // Same value used for PASSING entry and RETURNING entry so the
+        // geometry of the swerve stays constant when cruise speed changes.
+        this->declare_parameter("lane_change_speed", 0.125);
 
         // Recovery bias: extra steer when ghost lane is detected
         // (overlapping track curves). Positive=steer LEFT when ghost RIGHT.
         this->declare_parameter("recovery_bias", 0.12);
+        // Open-loop center bias: extra push toward loop center when the
+        // lane is lost or heading is extreme. Direction side: CW→right,
+        // CCW→left. Helps on external curves where outer line leaves view.
+        this->declare_parameter("center_bias", 0.20);
+        this->declare_parameter("heading_center_thresh", 0.65);
 
         load_params();
 
@@ -261,7 +294,15 @@ private:
         return_lane_change_time_ = this->get_parameter("return_lane_change_time").as_double();
         return_lane_change_steer_ = this->get_parameter("return_lane_change_steer").as_double();
         post_pass_delay_ = this->get_parameter("post_pass_delay").as_double();
+        obstacle_lost_timeout_ = this->get_parameter("obstacle_lost_timeout").as_double();
+        dynamic_passing_ = this->get_parameter("dynamic_passing").as_bool();
+        passing_boost_speed_ = this->get_parameter("passing_boost_speed").as_double();
+        passing_boost_delay_ = this->get_parameter("passing_boost_delay").as_double();
+        boost_homeward_steer_ = this->get_parameter("boost_homeward_steer").as_double();
+        lane_change_speed_ = this->get_parameter("lane_change_speed").as_double();
         recovery_bias_ = this->get_parameter("recovery_bias").as_double();
+        center_bias_ = this->get_parameter("center_bias").as_double();
+        heading_center_thresh_ = this->get_parameter("heading_center_thresh").as_double();
     }
 
     rcl_interfaces::msg::SetParametersResult on_param_change(
@@ -318,7 +359,15 @@ private:
             else if (name == "return_lane_change_time") return_lane_change_time_ = p.as_double();
             else if (name == "return_lane_change_steer") return_lane_change_steer_ = p.as_double();
             else if (name == "post_pass_delay") post_pass_delay_ = p.as_double();
+            else if (name == "obstacle_lost_timeout") obstacle_lost_timeout_ = p.as_double();
+            else if (name == "dynamic_passing") dynamic_passing_ = p.as_bool();
+            else if (name == "passing_boost_speed") passing_boost_speed_ = p.as_double();
+            else if (name == "passing_boost_delay") passing_boost_delay_ = p.as_double();
+            else if (name == "boost_homeward_steer") boost_homeward_steer_ = p.as_double();
+            else if (name == "lane_change_speed") lane_change_speed_ = p.as_double();
             else if (name == "recovery_bias") recovery_bias_ = p.as_double();
+            else if (name == "center_bias") center_bias_ = p.as_double();
+            else if (name == "heading_center_thresh") heading_center_thresh_ = p.as_double();
 
             RCLCPP_INFO(this->get_logger(), "Param '%s' = %s",
                         name.c_str(), p.value_to_string().c_str());
@@ -368,6 +417,39 @@ private:
     // Distance to return side (CW: right, CCW: left)
     float return_side_dist() const { return clockwise_ ? right_dist_ : left_dist_; }
 
+    // Open-loop steer toward home lane during PASSING boost phase.
+    // CW: home lane on RIGHT → negative steer.  CCW: opposite.
+    // Active only after the post-LC settle (during boost phase) so the
+    // robot starts drifting back as it accelerates and the lane PID
+    // gets a head start on re-centering.
+    double compute_passing_homeward_bias() const {
+        if (drive_state_ != DriveState::PASSING) return 0.0;
+        if (!lc_complete_ || lc_blocked_) return 0.0;
+        auto now = std::chrono::steady_clock::now();
+        double pt = std::chrono::duration<double>(now - post_lc_start_).count();
+        if (pt < passing_boost_delay_) return 0.0;  // settle phase: no bias
+        return clockwise_ ? -boost_homeward_steer_ : boost_homeward_steer_;
+    }
+
+    // Open-loop bias toward loop center (same logic as MasterSignals).
+    // CW → center is on the RIGHT  → negative steer.
+    // CCW → center is on the LEFT   → positive steer.
+    // Active when lane is NO_LINES (2) or RECOVERING (3), or when heading
+    // is extreme (|heading| > heading_center_thresh_). Scales with excess.
+    double compute_center_bias() const {
+        double sign = clockwise_ ? -1.0 : 1.0;
+        if (lane_state_ == 2 || lane_state_ == 3) {
+            return sign * center_bias_;
+        }
+        double h = std::abs(heading_);
+        if (h > heading_center_thresh_) {
+            double excess = (h - heading_center_thresh_) /
+                            std::max(1e-3, 1.0 - heading_center_thresh_);
+            return sign * center_bias_ * std::min(1.0, excess);
+        }
+        return 0.0;
+    }
+
     // Steer bias depends on which lane we're in:
     //  - Home lane (default): current direction's bias (steer_bias_)
     //  - Pass lane (PASSING after open-loop complete): opposite-direction bias.
@@ -380,6 +462,7 @@ private:
         }
         return steer_bias_;
     }
+
 
     double seconds_in_state() const {
         auto now = std::chrono::steady_clock::now();
@@ -402,6 +485,7 @@ private:
         if (new_state == DriveState::PASSING) {
             tracked_angle_ = nearest_front_angle_;
             obstacle_passed_time_ = -1.0;
+            obstacle_last_seen_time_ = std::chrono::steady_clock::now();
             lc_progress_ = 0.0;
             lc_blocked_ = false;
             lc_complete_ = false;
@@ -454,7 +538,15 @@ private:
         switch (drive_state_) {
         case DriveState::LANE_DRIVING:
             if (front_dist_ < slow_dist_) {
-                change_state(DriveState::SLOWING);
+                if (dynamic_passing_ &&
+                    pass_side_dist() > clear_dist_ && !passLaneBusy()) {
+                    RCLCPP_INFO(this->get_logger(),
+                        "DYNAMIC: front=%.2f, %s clear (%.2f) -> IMMEDIATE PASSING",
+                        front_dist_, clockwise_ ? "left" : "right", pass_side_dist());
+                    change_state(DriveState::PASSING);
+                } else {
+                    change_state(DriveState::SLOWING);
+                }
             }
             break;
 
@@ -543,9 +635,15 @@ private:
                 }
                 double min_drive = min_pass_time_ - lane_change_time_;
                 if (pt > min_drive) {
+                    // Dynamic mode: convention 180=front, 90=right, 270=left.
+                    // CW overtake (pass lane LEFT) → obstacle on robot's RIGHT
+                    //   passes through ~135° → 90° → <90° (right-rear).
+                    //   Trigger as soon as the obstacle drops below 90°
+                    //   (more lateral / earlier than the old 70-75° window).
+                    // CCW mirror → trigger at >270° (left-rear).
                     bool angle_passed = clockwise_
-                        ? (tracked_angle_ >= 70.0f && tracked_angle_ <= 75.0f)
-                        : (tracked_angle_ >= 285.0f && tracked_angle_ <= 290.0f);
+                        ? (tracked_angle_ > 0.0f  && tracked_angle_ < 90.0f)
+                        : (tracked_angle_ > 270.0f && tracked_angle_ < 360.0f);
                     bool return_clear = (return_side_dist() > clear_dist_);
                     if ((angle_passed || return_clear) && obstacle_passed_time_ < 0.0) {
                         obstacle_passed_time_ = pt;
@@ -556,6 +654,17 @@ private:
                     if (obstacle_passed_time_ > 0.0 && (pt - obstacle_passed_time_) >= post_pass_delay_) {
                         RCLCPP_INFO(this->get_logger(),
                             "Post-pass delay done (%.1fs), returning", post_pass_delay_);
+                        change_state(DriveState::RETURNING);
+                    }
+                    // Lost-sight fallback: tracked obstacle hasn't been
+                    // matched for obstacle_lost_timeout_ seconds — assume
+                    // we've passed it, force RETURNING.
+                    double lost_dt = std::chrono::duration<double>(
+                        std::chrono::steady_clock::now() - obstacle_last_seen_time_).count();
+                    if (lost_dt >= obstacle_lost_timeout_ && obstacle_passed_time_ < 0.0) {
+                        RCLCPP_WARN(this->get_logger(),
+                            "PASSING: obstacle lost from sight for %.1fs — forcing RETURNING",
+                            lost_dt);
                         change_state(DriveState::RETURNING);
                     }
                 }
@@ -608,14 +717,15 @@ private:
             float diff = std::abs(angle - tracked_angle_);
             if (diff > 180.0f) diff = 360.0f - diff;
 
-            if (diff < 70.0f && diff < best_angle_diff) {
+            if (diff < 90.0f && diff < best_angle_diff) {
                 best_angle_diff = diff;
                 best_angle = angle;
             }
         }
 
-        if (best_angle_diff < 70.0f) {
+        if (best_angle_diff < 90.0f) {
             tracked_angle_ = best_angle;
+            obstacle_last_seen_time_ = std::chrono::steady_clock::now();
         }
     }
 
@@ -635,7 +745,7 @@ private:
         if (drive_state_ == DriveState::PASSING && !lc_complete_) {
             // Steer toward pass lane: CW=left(+), CCW=right(-)
             geometry_msgs::msg::Twist twist;
-            twist.linear.x = max_speed_;
+            twist.linear.x = lane_change_speed_;
             twist.angular.z = (clockwise_ ? 1.0 : -1.0) * lane_change_steer_;
             cmd_vel_pub_->publish(twist);
             auto now = std::chrono::steady_clock::now();
@@ -660,7 +770,7 @@ private:
         if (drive_state_ == DriveState::RETURNING && t < return_lane_change_time_) {
             // Steer back to home lane: CW=right(-), CCW=left(+)
             geometry_msgs::msg::Twist twist;
-            twist.linear.x = 0.20;
+            twist.linear.x = lane_change_speed_;
             twist.angular.z = (clockwise_ ? -1.0 : 1.0) * return_lane_change_steer_;
             cmd_vel_pub_->publish(twist);
             log_control(t, twist.angular.z, twist.linear.x);
@@ -699,15 +809,18 @@ private:
         //   recovery_side = +1 (ghost RIGHT) → steer LEFT (positive angular)
         //   recovery_side = -1 (ghost LEFT)  → steer RIGHT (negative angular)
         double rec_bias = static_cast<double>(recovery_side_) * recovery_bias_;
+        double ctr_bias = compute_center_bias();
+        double pho_bias = compute_passing_homeward_bias();
 
         double steer = kp_cte_ * cte_ * cte_w
                      + kp_heading_ * heading_ * head_w
                      + kff_ * curvature_ * curv_w
-                     + bias + rec_bias;
+                     + bias + rec_bias + ctr_bias + pho_bias;
 
-        // Confidence scaling (bias+rec_bias excluded — always active)
+        // Confidence scaling (open-loop biases excluded — always active)
         float conf_scale = std::max(0.3f, confidence_);
-        steer = (steer - bias - rec_bias) * conf_scale + bias + rec_bias;
+        double open_loop = bias + rec_bias + ctr_bias + pho_bias;
+        steer = (steer - open_loop) * conf_scale + open_loop;
 
         steer = std::clamp(steer, -max_angular_, max_angular_);
 
@@ -736,13 +849,25 @@ private:
             break;
 
         case DriveState::PASSING:
-            // After lane change: driving in pass lane with lane following
-            speed *= 0.4;
+            // After lane change: in pass lane with lane following.
+            // Phase A: settle for passing_boost_delay seconds at max_speed.
+            // Phase B: boost to passing_boost_speed (overtake the obstacle).
+            if (lc_complete_ && !lc_blocked_) {
+                auto now = std::chrono::steady_clock::now();
+                double pt = std::chrono::duration<double>(now - post_lc_start_).count();
+                speed = (pt < passing_boost_delay_) ? max_speed_ : passing_boost_speed_;
+                speed *= (1.0 - kv_curve_ * std::abs(curvature_));
+                speed = std::max(min_speed_, speed);
+            } else if (lc_blocked_) {
+                speed = 0.0;  // paused (other branch publishes stop already)
+            }
             break;
 
         case DriveState::RETURNING:
             // After lane change: driving back to home lane with lane following
-            speed *= 0.4;
+            // (dynamic mode — full speed, no slow-down).
+            speed *= (1.0 - kv_curve_ * std::abs(curvature_));
+            speed = std::max(min_speed_, speed);
             break;
         }
 

@@ -191,125 +191,7 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   </div>
 </div>
 
-<div class="panel">
-  <h2>Obstacle Avoidance Parameters</h2>
-
-  <div class="param-group">
-    <label>Slow Distance (m) <span class="val" id="v_slow_dist">1.00</span></label>
-    <div class="slider-row">
-      <input type="range" id="slow_dist" min="0.3" max="2.0" step="0.05" value="1.00"
-             oninput="updateParam(this,'slow_dist')">
-      <input type="number" id="n_slow_dist" min="0.3" max="2.0" step="0.01" value="1.00"
-             onchange="syncParam('slow_dist',this.value)">
-    </div>
-    <div class="hint">Distancia frontal para empezar a frenar</div>
-  </div>
-
-  <div class="param-group">
-    <label>Stop Distance (m) <span class="val" id="v_stop_dist">0.60</span></label>
-    <div class="slider-row">
-      <input type="range" id="stop_dist" min="0.2" max="1.5" step="0.05" value="0.60"
-             oninput="updateParam(this,'stop_dist')">
-      <input type="number" id="n_stop_dist" min="0.2" max="1.5" step="0.01" value="0.60"
-             onchange="syncParam('stop_dist',this.value)">
-    </div>
-    <div class="hint">Distancia frontal para detenerse (robot=30cm, LiDAR a 5cm del frente)</div>
-  </div>
-
-  <div class="param-group">
-    <label>Clear Distance (m) <span class="val" id="v_clear_dist">0.65</span></label>
-    <div class="slider-row">
-      <input type="range" id="clear_dist" min="0.3" max="2.0" step="0.05" value="0.65"
-             oninput="updateParam(this,'clear_dist')">
-      <input type="number" id="n_clear_dist" min="0.3" max="2.0" step="0.01" value="0.65"
-             onchange="syncParam('clear_dist',this.value)">
-    </div>
-    <div class="hint">Distancia libre a la izquierda para iniciar rebase</div>
-  </div>
-
-  <div class="param-group">
-    <label>Lane Change Time (s) <span class="val" id="v_lane_change_time">3.25</span></label>
-    <div class="slider-row">
-      <input type="range" id="lane_change_time" min="0.5" max="5.0" step="0.25" value="3.25"
-             oninput="updateParam(this,'lane_change_time')">
-      <input type="number" id="n_lane_change_time" min="0.5" max="5.0" step="0.1" value="3.25"
-             onchange="syncParam('lane_change_time',this.value)">
-    </div>
-    <div class="hint">Segundos girando open-loop al cambiar de carril (PASSING)</div>
-  </div>
-
-  <div class="param-group">
-    <label>Return Lane Change Time (s) <span class="val" id="v_return_lane_change_time">3.00</span></label>
-    <div class="slider-row">
-      <input type="range" id="return_lane_change_time" min="0.5" max="5.0" step="0.25" value="3.00"
-             oninput="updateParam(this,'return_lane_change_time')">
-      <input type="number" id="n_return_lane_change_time" min="0.5" max="5.0" step="0.1" value="3.00"
-             onchange="syncParam('return_lane_change_time',this.value)">
-    </div>
-    <div class="hint">Segundos girando open-loop al regresar al carril (RETURNING)</div>
-  </div>
-
-  <div class="param-group">
-    <label>Lane Change Steer (rad/s) <span class="val" id="v_lane_change_steer">0.40</span></label>
-    <div class="slider-row">
-      <input type="range" id="lane_change_steer" min="0.1" max="1.0" step="0.05" value="0.40"
-             oninput="updateParam(this,'lane_change_steer')">
-      <input type="number" id="n_lane_change_steer" min="0.1" max="1.0" step="0.01" value="0.40"
-             onchange="syncParam('lane_change_steer',this.value)">
-    </div>
-    <div class="hint">Velocidad angular al cambiar de carril (mas alto = gira mas)</div>
-  </div>
-
-  <div class="param-group">
-    <label>Min Pass Time (s) <span class="val" id="v_min_pass_time">7.00</span></label>
-    <div class="slider-row">
-      <input type="range" id="min_pass_time" min="2.0" max="10.0" step="0.5" value="7.00"
-             oninput="updateParam(this,'min_pass_time')">
-      <input type="number" id="n_min_pass_time" min="2.0" max="10.0" step="0.1" value="7.00"
-             onchange="syncParam('min_pass_time',this.value)">
-    </div>
-    <div class="hint">Tiempo minimo total en PASSING (cambio + avanzar en carril izquierdo)</div>
-  </div>
-
-  <div class="param-group">
-    <label>Post Pass Delay (s) <span class="val" id="v_post_pass_delay">1.00</span></label>
-    <div class="slider-row">
-      <input type="range" id="post_pass_delay" min="0.0" max="6.0" step="0.5" value="1.00"
-             oninput="updateParam(this,'post_pass_delay')">
-      <input type="number" id="n_post_pass_delay" min="0.0" max="6.0" step="0.1" value="1.00"
-             onchange="syncParam('post_pass_delay',this.value)">
-    </div>
-    <div class="hint">Segundos extra conduciendo despues de detectar que paso el obstaculo</div>
-  </div>
-
-  <div class="param-group">
-    <label>Max Speed (m/s) <span class="val" id="v_max_speed">0.25</span></label>
-    <div class="slider-row">
-      <input type="range" id="max_speed" min="0.05" max="0.5" step="0.01" value="0.25"
-             oninput="updateParam(this,'max_speed')">
-      <input type="number" id="n_max_speed" min="0.05" max="0.5" step="0.01" value="0.25"
-             onchange="syncParam('max_speed',this.value)">
-    </div>
-  </div>
-
-  <div class="param-group">
-    <label>Steer Bias <span class="val" id="v_steer_bias">-0.04</span></label>
-    <div class="slider-row">
-      <input type="range" id="steer_bias" min="-0.15" max="0.15" step="0.005" value="-0.04"
-             oninput="updateParam(this,'steer_bias')">
-      <input type="number" id="n_steer_bias" min="-0.15" max="0.15" step="0.005" value="-0.04"
-             onchange="syncParam('steer_bias',this.value)">
-    </div>
-    <div class="hint">Correccion constante de steering (negativo = empuja a la derecha)</div>
-  </div>
-
-  <div class="status" id="status"></div>
-  <button class="save-btn" id="saveBtn" onclick="saveConfig()">Save Configuration</button>
-</div>
-
 <script>
-let debounceTimers = {};
-
 function toggleProcessing(enabled) {
   let label = document.getElementById('procLabel');
   fetch('/toggle_processing', {
@@ -345,49 +227,6 @@ function navControl(action) {
   .catch(() => { st.textContent = 'ERROR'; st.className = 'nav-status stopped'; });
 }
 
-function syncParam(name, value) {
-  let slider = document.getElementById(name);
-  let numInput = document.getElementById('n_' + name);
-  let valSpan = document.getElementById('v_' + name);
-  if (slider) slider.value = value;
-  if (numInput) numInput.value = value;
-  if (valSpan) valSpan.textContent = parseFloat(value).toFixed(2);
-  clearTimeout(debounceTimers[name]);
-  debounceTimers[name] = setTimeout(() => {
-    let val = parseFloat(value);
-    fetch('/set_param', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({name: name, value: val})
-    })
-    .then(r => r.json())
-    .then(d => {
-      let st = document.getElementById('status');
-      if (d.ok) {
-        st.textContent = '\\u2713 ' + name + ' = ' + val;
-        st.style.color = '#3fb950';
-        fetch('/save_config', { method: 'POST' });
-      } else {
-        st.textContent = '\\u2717 ' + (d.message || 'error');
-        st.style.color = '#f85149';
-      }
-    }).catch(() => { document.getElementById('status').textContent = 'Connection error'; });
-  }, 150);
-}
-function updateParam(el, name) { syncParam(name, el.value); }
-
-function saveConfig() {
-  let btn = document.getElementById('saveBtn');
-  btn.className = 'save-btn'; btn.textContent = 'Saving...';
-  fetch('/save_config', { method: 'POST' })
-    .then(r => r.json())
-    .then(d => {
-      btn.className = d.ok ? 'save-btn saved' : 'save-btn';
-      btn.textContent = d.ok ? '\\u2713 Saved!' : '\\u2717 Failed';
-      setTimeout(() => { btn.className = 'save-btn'; btn.textContent = 'Save Configuration'; }, 3000);
-    });
-}
-
 let currentCW = true;
 function toggleDirection() {
   let newCW = !currentCW;
@@ -405,15 +244,9 @@ function toggleDirection() {
       let btn = document.getElementById('dirBtn');
       btn.textContent = newCW ? 'CW \\u27F3' : 'CCW \\u27F2';
       btn.className = newCW ? 'dir-btn' : 'dir-btn ccw';
-      // Update steer_bias in UI (it was auto-flipped)
-      if (d.steer_bias !== undefined) {
-        syncParam('steer_bias', d.steer_bias);
-      }
-      document.getElementById('status').textContent = '\\u2713 Direction: ' + (newCW ? 'CW' : 'CCW');
-      document.getElementById('status').style.color = '#3fb950';
     }
   })
-  .catch(() => { document.getElementById('status').textContent = 'Direction change failed'; });
+  .catch(() => {});
 }
 
 function distColor(d) {
@@ -597,42 +430,30 @@ _lidar_id = [0]
 class ObstacleAvoidanceNode(Node):
     PARAM_NAMES = ['slow_dist', 'stop_dist', 'clear_dist', 'min_pass_time',
                    'lane_change_time', 'return_lane_change_time', 'lane_change_steer',
-                   'post_pass_delay', 'max_speed', 'steer_bias']
+                   'post_pass_delay', 'obstacle_lost_timeout', 'max_speed', 'steer_bias']
 
     def __init__(self):
         super().__init__('obstacle_avoidance_server')
         self.nav_enabled = False
         self.clockwise = True
-        self._cw_bias = -0.04
+        self._cw_bias = -0.01
         self._ccw_bias = 0.08
-        self._default_cw_bias = -0.04
+        self._default_cw_bias = -0.01
         self._default_ccw_bias = 0.08
         self._param_cache = {
-            'slow_dist': 1.0, 'stop_dist': 0.6, 'clear_dist': 0.65,
-            'min_pass_time': 7.0, 'lane_change_time': 3.25,
-            'return_lane_change_time': 3.0, 'lane_change_steer': 0.4,
-            'post_pass_delay': 1.0, 'max_speed': 0.25,
-            'steer_bias': -0.04,
+            'slow_dist': 0.60, 'stop_dist': 0.6, 'clear_dist': 0.65,
+            'min_pass_time': 7.0, 'lane_change_time': 3.0,
+            'return_lane_change_time': 2.5, 'lane_change_steer': 0.37,
+            'return_lane_change_steer': 0.37,
+            'post_pass_delay': 0.0, 'obstacle_lost_timeout': 4.0,
+            'passing_boost_speed': 0.68, 'passing_boost_delay': 2.5,
+            'boost_homeward_steer': 0.05, 'lane_change_speed': 0.125,
+            'max_speed': 0.30,
+            'steer_bias': -0.01,
         }
 
-        # Load saved config
-        if os.path.exists(CONFIG_FILE):
-            try:
-                with open(CONFIG_FILE) as f:
-                    saved = json.load(f)
-                for k in self.PARAM_NAMES:
-                    if k in saved:
-                        self._param_cache[k] = saved[k]
-                # Restore per-direction biases
-                if 'cw_steer_bias' in saved:
-                    self._cw_bias = saved['cw_steer_bias']
-                if 'ccw_steer_bias' in saved:
-                    self._ccw_bias = saved['ccw_steer_bias']
-                # Always start in CW — force CW bias
-                self._param_cache['steer_bias'] = self._cw_bias
-                self.get_logger().info(f'Loaded config from {CONFIG_FILE}')
-            except Exception as e:
-                self.get_logger().error(f'Error loading config: {e}')
+        # Read-only UI: JSON config loading disabled — params come only
+        # from MasterObstacles.cpp declare_parameter() defaults.
 
         # Subscribe to debug images
         self.create_subscription(Image, '/lane_detection/debug_image', self._lane_cb, 5)
@@ -646,20 +467,7 @@ class ObstacleAvoidanceNode(Node):
             SetParameters, '/line_detection/set_parameters')
         self._lock = threading.Lock()
 
-        # Apply saved config after 3s
-        self.create_timer(3.0, self._apply_saved_config_once)
-        self._config_applied = False
-
-        self.get_logger().info('Obstacle avoidance server on port 8084')
-
-    def _apply_saved_config_once(self):
-        if self._config_applied:
-            return
-        self._config_applied = True
-        for name, value in self._param_cache.items():
-            ok, msg = self.set_remote_param(name, value)
-            if ok:
-                self.get_logger().info(f'  Restored {name} = {value}')
+        self.get_logger().info('Obstacle avoidance server on port 8084 (read-only UI)')
 
     def _lane_cb(self, msg):
         try:

@@ -50,7 +50,7 @@ class ImageSubscriber : public rclcpp::Node {
 public:
     ImageSubscriber() : Node("line_detection") {
         // Declare parameters — names match classical image_subscriber.cpp
-        declare_parameter<std::string>("engine_path", "/home/jetson/lane_model/unet_lane_fp16.engine");
+        declare_parameter<std::string>("engine_path", "/home/jetson/lane_model/unet_v43_lane_fp16.engine");
         declare_parameter<bool>("processing_enabled", false);
         declare_parameter<bool>("enable_web_view", true);
         declare_parameter<bool>("headless", true);

@@ -99,8 +99,8 @@ public:
         this->declare_parameter("enable_web_view", true);
         this->declare_parameter("headless", true);
 
-        this->declare_parameter("front_zone_start", 160.0);
-        this->declare_parameter("front_zone_end", 200.0);
+        this->declare_parameter("front_zone_start", 170.0);
+        this->declare_parameter("front_zone_end", 190.0);
 
         loadParameters();
 

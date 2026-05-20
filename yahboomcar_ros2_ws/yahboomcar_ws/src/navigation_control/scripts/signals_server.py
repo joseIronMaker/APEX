@@ -186,11 +186,11 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   </div>
 
   <div class="param-group">
-    <label>Steer Bias <span class="val" id="v_steer_bias">-0.04</span></label>
+    <label>Steer Bias <span class="val" id="v_steer_bias">-0.02</span></label>
     <div class="slider-row">
-      <input type="range" id="steer_bias" min="-0.15" max="0.15" step="0.005" value="-0.04"
+      <input type="range" id="steer_bias" min="-0.15" max="0.15" step="0.005" value="-0.02"
              oninput="setParam('master',this,'steer_bias')">
-      <input type="number" id="n_steer_bias" min="-0.15" max="0.15" step="0.005" value="-0.04"
+      <input type="number" id="n_steer_bias" min="-0.15" max="0.15" step="0.005" value="-0.02"
              onchange="syncParam('master','steer_bias',this.value)">
     </div>
   </div>
@@ -240,11 +240,11 @@ h1 { color: #f0883e; font-size: 1.2em; padding: 8px 0; }
   </div>
 
   <div class="param-group">
-    <label>Lost Sight Time (s) <span class="val" id="v_lost_sight_time">3.50</span></label>
+    <label>Lost Sight Time (s) <span class="val" id="v_lost_sight_time">1.45</span></label>
     <div class="slider-row">
-      <input type="range" id="lost_sight_time" min="0.3" max="5.0" step="0.1" value="4.25"
+      <input type="range" id="lost_sight_time" min="0.3" max="5.0" step="0.1" value="1.45"
              oninput="setParam('master',this,'lost_sight_time')">
-      <input type="number" id="n_lost_sight_time" min="0.3" max="5.0" step="0.1" value="4.25"
+      <input type="number" id="n_lost_sight_time" min="0.3" max="5.0" step="0.1" value="1.45"
              onchange="syncParam('master','lost_sight_time',this.value)">
     </div>
     <div class="hint">Sin ver la senal por X seg en APPROACHING -> stop YA (la pasaste)</div>
@@ -525,7 +525,7 @@ class SignalsNode(Node):
     def __init__(self):
         super().__init__('signals_server')
         self.fsm_state = 'DRIVING'
-        self._cw_bias = -0.04
+        self._cw_bias = -0.02
         self._ccw_bias = 0.08
         self._param_clients = {}
 
