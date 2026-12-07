@@ -1,24 +1,29 @@
 % Diagrama del sistema: percepción → trayectoria → control, y el ciclo de entrenamiento.
+% Arriba el lazo en ejecución (flechas continuas); abajo el entrenamiento (punteadas). Cada etiqueta tiene su propio
+% espacio: ninguna flecha cruza otra ni pasa sobre un texto.
 \begin{tikzpicture}[
-  font=\scriptsize, >=latex, node distance=3mm and 4mm,
-  blk/.style={draw, rounded corners=2pt, align=center, minimum height=7mm, inner sep=2pt, fill=#1},
-  blk/.default=white]
+  font=\scriptsize, >=latex,
+  blk/.style={draw, rounded corners=2pt, align=center, minimum height=9mm, inner sep=2.5pt, fill=#1},
+  blk/.default=white,
+  lbl/.style={font=\scriptsize, inner sep=1.5pt, align=center}]
+  % lazo en ejecución
   \node[blk=gray!12] (cam) {Cámara\\HP60C};
-  \node[blk=gray!12, right=of cam] (pre) {Vista de\\pájaro + CLAHE\\$128{\times}128$};
-  \node[blk=blue!10, right=of pre] (cnn) {CNN de\\trayectoria\\(cod. U-Net)};
-  \node[blk=orange!15, right=of cnn] (pol) {Política\\actor-crítico\\(PPO)};
-  \node[blk=gray!12, right=of pol] (act) {Actuadores\\+ vehículo};
+  \node[blk=gray!12, right=6mm of cam] (pre) {Vista de\\pájaro + CLAHE\\$128{\times}128$};
+  \node[blk=blue!10, right=6mm of pre] (cnn) {CNN de\\trayectoria\\(cod. U-Net)};
+  \node[blk=orange!15, right=19mm of cnn] (pol) {Política\\actor-crítico\\(PPO)};
+  \node[blk=gray!12, right=12mm of pol] (act) {Actuadores\\+ vehículo};
   \draw[->] (cam) -- (pre);
   \draw[->] (pre) -- (cnn);
-  \draw[->] (cnn) -- node[above]{$\{(x_i,y_i)\}_{i=1}^{10}$} (pol);
-  \draw[->] (pol) -- node[above]{$(\delta, v)$} (act);
-  \draw[->] (act.south) -- ++(0,-3mm) -| node[pos=0.25, below]{$v,\ \dot\psi$ (odometría, IMU)} (pol.south);
+  \draw[->] (cnn) -- node[lbl, above]{$\{(x_i,y_i)\}_{i=1}^{10}$} (pol);
+  \draw[->] (pol) -- node[lbl, above]{$(\delta, v)$} (act);
+  \draw[->] (act.north) -- ++(0,4mm) -| node[lbl, pos=0.25, above]{$v,\ \dot\psi$ (odometría, IMU)} (pol.north);
   % entrenamiento
-  \node[blk=green!12, below=10mm of cnn, xshift=6mm] (narx) {Simulador neuronal NARX\\$(v,\dot\psi)_k = f(y_{k-1..k-3},\,u_{k-1..k-8})$\\+ geometría de la pista};
-  \node[blk=gray!8, left=of narx] (gz) {Gazebo + modelo\\de actuadores\\(gemelo digital)};
-  \node[blk=gray!8, right=of narx] (rl) {Imitación (DAgger)\\+ PPO};
-  \draw[->, dashed] (gz) -- node[above]{datos} (narx);
+  \node[blk=green!12, below=20mm of $(cnn)!0.5!(pol)$] (narx) {Simulador neuronal NARX\\$(v,\dot\psi)_k = f(y_{k-1..k-3},\,u_{k-1..k-8})$\\+ geometría de la pista};
+  \node[blk=gray!8, left=10mm of narx] (gz) {Gazebo + modelo\\de actuadores\\(gemelo digital)};
+  \node[blk=gray!8, right=8mm of narx] (rl) {Imitación (DAgger)\\+ PPO};
+  \draw[->, dashed] (gz) -- node[lbl, above]{datos} (narx);
   \draw[->, dashed] (narx) -- (rl);
-  \draw[->, dashed] (rl.north) -- (pol.south east);
-  \draw[->, dashed] (gz.north) |- node[pos=0.3, left]{imágenes + etiquetas exactas} ([yshift=-1mm]cnn.south west);
+  \coordinate (mid) at ($(cnn.south)!0.5!(narx.north)$);
+  \draw[->, dashed] (gz.north) |- node[lbl, pos=0.75, above]{imágenes +\\etiquetas exactas} (mid -| cnn.south) -- (cnn.south);
+  \draw[->, dashed] (rl.north) |- node[lbl, pos=0.75, above]{política entrenada} (mid -| pol.south) -- (pol.south);
 \end{tikzpicture}
