@@ -134,7 +134,8 @@ paralelas, así que el detector real recibe la misma geometría que en la pista.
 
 `neural/` contiene la CNN de trayectoria, el simulador neuronal NARX y el controlador por
 aprendizaje por refuerzo, entrenados y evaluados sobre este gemelo digital (ver
-`neural/README.md`). El artículo está en `paper/`.
+`neural/README.md`). El artículo está en `paper/` y el video explicativo en
+https://youtu.be/SLQ97R2FYGg.
 
 ```bash
 ros2 launch apex_gazebo drive.launch.py controller:=ppo gui:=true     # CNN + PPO

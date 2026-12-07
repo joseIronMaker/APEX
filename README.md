@@ -15,6 +15,10 @@ Las cuatro modalidades soportan **sentido horario (CW)** y **antihorario (CCW)**
 seleccionable desde la interfaz web, conforme al reglamento (la pose inicial la
 asigna el juez).
 
+**Simulación y control neuronal (proyecto final de la Maestría en IA):** gemelo digital en
+Gazebo, CNN de trayectoria, simulador neuronal NARX y política PPO en
+[`simulation/`](simulation/README.md). Video explicativo: https://youtu.be/SLQ97R2FYGg
+
 ---
 
 ## Hardware
