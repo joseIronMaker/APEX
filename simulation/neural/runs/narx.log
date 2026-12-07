@@ -1,0 +1,12 @@
+{"train_runs": ["ex_1", "ex_2", "tr_ccw_l_1", "tr_ccw_l_2", "tr_ccw_r_1", "tr_ccw_r_2", "tr_cw_l_1", "tr_cw_l_2", "tr_cw_r_1", "tr_cw_r_2"], "test_runs": ["ex_2", "te_ccw_l", "te_ccw_r", "te_cw_l", "te_cw_r"], "n_train_steps": 92238, "n_test_steps": 19525, "dt": 0.05, "na": 3, "nb": 8}
+etapa 1: 7.05e-05 (28 s)
+etapa 2 it    0: 2.34e-04
+etapa 2 it  500: 1.73e-04
+etapa 2 it 1000: 1.72e-04
+etapa 2 it 1500: 1.79e-04
+etapa 2 it 2000: 1.90e-04
+etapa 2 it 2500: 1.51e-04
+etapa 2 it 2999: 1.79e-04
+cinemático  libre: RMSE v 0.0265 m/s, ψ̇ 0.2336 rad/s | FIT v 76.2 %, ψ̇ -8.0 % | pos 5 s 0.244 m
+ARX         libre: RMSE v 0.0039 m/s, ψ̇ 0.1140 rad/s | FIT v 96.5 %, ψ̇ 47.3 % | pos 5 s 0.178 m
+NARX        libre: RMSE v 0.0038 m/s, ψ̇ 0.0292 rad/s | FIT v 96.6 %, ψ̇ 86.5 % | pos 5 s 0.038 m

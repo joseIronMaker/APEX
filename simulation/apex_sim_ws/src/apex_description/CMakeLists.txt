@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.8)
+project(apex_description)
+find_package(ament_cmake REQUIRED)
+install(DIRECTORY config urdf meshes launch rviz freecad DESTINATION share/${PROJECT_NAME})
+ament_package()

@@ -1,0 +1,69 @@
+[INFO] [launch]: All log files can be found below /home/josec/.ros/log/2026-12-07-12-07-34-315791-jose-48917
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [gz-1]: process started with pid [48943]
+[INFO] [robot_state_publisher-2]: process started with pid [48946]
+[INFO] [create-3]: process started with pid [48949]
+[INFO] [parameter_bridge-4]: process started with pid [48951]
+[INFO] [python-5]: process started with pid [48955]
+[create-3] [INFO] [1796666854.574663635] [ros_gz_sim]: Waiting messages on topic [robot_description].
+[robot_state_publisher-2] [INFO] [1796666854.590479336] [robot_state_publisher]: Robot initialized
+[python-5] [INFO] [1796666855.073569104] [actuator_model]: actuador: retardo 80 ms, τv 0.15 s, τδ 0.06 s, sesgo 0.020 rad, asimetría 0.08
+[create-3] [INFO] [1796666855.433385078] [ros_gz_sim]: Entity creation successful.
+[INFO] [create-3]: process has finished cleanly [pid 48949]
+[parameter_bridge-4] [INFO] [1796666855.640452996] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/clock (gz.msgs.Clock) -> /clock (rosgraph_msgs/msg/Clock)] (Lazy 0)
+[parameter_bridge-4] [INFO] [1796666855.641177733] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/cmd_vel (geometry_msgs/msg/Twist) -> /model/apex/cmd_vel (gz.msgs.Twist)] (Lazy 0)
+[parameter_bridge-4] [INFO] [1796666855.642725065] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/ascamera_hp60c/camera_publisher/rgb0/image (gz.msgs.Image) -> /ascamera_hp60c/camera_publisher/rgb0/image (sensor_msgs/msg/Image)] (Lazy 0)
+[parameter_bridge-4] [INFO] [1796666855.644313944] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/ascamera_hp60c/camera_publisher/rgb0/camera_info (gz.msgs.CameraInfo) -> /ascamera_hp60c/camera_publisher/rgb0/camera_info (sensor_msgs/msg/CameraInfo)] (Lazy 0)
+[parameter_bridge-4] [INFO] [1796666855.645504640] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/scan (gz.msgs.LaserScan) -> /scan (sensor_msgs/msg/LaserScan)] (Lazy 0)
+[parameter_bridge-4] [INFO] [1796666855.646321979] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/imu/data_raw (gz.msgs.IMU) -> /imu/data_raw (sensor_msgs/msg/Imu)] (Lazy 0)
+[parameter_bridge-4] [INFO] [1796666855.647091273] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/model/apex/joint_states (gz.msgs.Model) -> /joint_states (sensor_msgs/msg/JointState)] (Lazy 0)
+[parameter_bridge-4] [INFO] [1796666855.647953755] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/model/apex/odometry (gz.msgs.Odometry) -> /odom (nav_msgs/msg/Odometry)] (Lazy 0)
+[parameter_bridge-4] [INFO] [1796666855.653087028] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/model/apex/tf (gz.msgs.Pose_V) -> /tf (tf2_msgs/msg/TFMessage)] (Lazy 0)
+[parameter_bridge-4] [INFO] [1796666855.655857640] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/model/apex/ground_truth (gz.msgs.Odometry) -> /ground_truth/odom (nav_msgs/msg/Odometry)] (Lazy 0)
+[gz-1] [1;33mWarning [Utils.cc:132][0m [/sdf/model[@name="apex"]/link[@name="base_footprint"]/sensor[@name="hp60c_rgb"]/gz_frame_id:<urdf-string>:L0]: XML Element[gz_frame_id], child of element[sensor], not defined in SDF. Copying[gz_frame_id] as children of [sensor].
+[gz-1] [1;33mWarning [Utils.cc:132][0m [/sdf/model[@name="apex"]/link[@name="base_footprint"]/sensor[@name="imu"]/gz_frame_id:<urdf-string>:L0]: XML Element[gz_frame_id], child of element[sensor], not defined in SDF. Copying[gz_frame_id] as children of [sensor].
+[gz-1] [1;33mWarning [Utils.cc:132][0m [/sdf/model[@name="apex"]/link[@name="base_footprint"]/sensor[@name="c1_lidar"]/gz_frame_id:<urdf-string>:L0]: XML Element[gz_frame_id], child of element[sensor], not defined in SDF. Copying[gz_frame_id] as children of [sensor].
+[gz-1] [1;33m[Wrn] [Ogre2Camera.cc:423] [0m[1;33mOgre2Camera::SetVisibilityMask: Mask bits [0m[1;33mc0000000[0m[1;33m are set but will be ignored as they conflict with the [0m[1;33mreserved bits used internally by the ogre2 backend.[0m[1;33m[0m
+[parameter_bridge-4] [INFO] [1796666858.160247492] [ros_gz_bridge]: Passing message from ROS geometry_msgs/msg/Twist to Gazebo gz.msgs.Twist (showing msg only once per type)
+[INFO] [lane_metrics.py-6]: process started with pid [49586]
+[INFO] [python-7]: process started with pid [49590]
+[lane_metrics.py-6] [INFO] [1796666861.287612035] [lane_metrics]: pista 53.62 m | sentido CCW | carril right (d_ref=-0.20 m) | umbral parcial 0.098 m, total 0.302 m | salida -> ../results/neural/gazebo/ppo_ccw_v0.25
+[python-7] [INFO] [1796666865.727941112] [neural_pilot]: neural_pilot: controlador ppo, trayectoria cnn, v_max 0.25 m/s, cuda
+[python-7] [INFO] [1796666873.156290325] [neural_pilot]: CNN: 23.05 ms por imagen (p95 20.72), 57 imágenes
+[python-7] [INFO] [1796666890.955115035] [neural_pilot]: CNN: 11.00 ms por imagen (p95 18.01), 105 imágenes
+[python-7] [INFO] [1796666907.305620545] [neural_pilot]: CNN: 11.58 ms por imagen (p95 22.40), 111 imágenes
+[python-7] [INFO] [1796666923.338366106] [neural_pilot]: CNN: 9.54 ms por imagen (p95 15.20), 116 imágenes
+[python-7] [INFO] [1796666937.173225136] [neural_pilot]: CNN: 9.02 ms por imagen (p95 13.22), 118 imágenes
+[python-7] [INFO] [1796666952.887719984] [neural_pilot]: CNN: 9.44 ms por imagen (p95 14.62), 127 imágenes
+[python-7] [INFO] [1796666967.510677007] [neural_pilot]: CNN: 9.63 ms por imagen (p95 13.52), 110 imágenes
+[python-7] [INFO] [1796666984.191943900] [neural_pilot]: CNN: 10.39 ms por imagen (p95 17.02), 112 imágenes
+[python-7] [INFO] [1796666999.083335917] [neural_pilot]: CNN: 10.27 ms por imagen (p95 16.42), 112 imágenes
+[python-7] [INFO] [1796667016.558889900] [neural_pilot]: CNN: 9.97 ms por imagen (p95 15.39), 121 imágenes
+[python-7] [INFO] [1796667032.502150294] [neural_pilot]: CNN: 10.20 ms por imagen (p95 18.52), 109 imágenes
+[python-7] [INFO] [1796667048.708933795] [neural_pilot]: CNN: 12.37 ms por imagen (p95 21.68), 105 imágenes
+[python-7] [INFO] [1796667066.979587695] [neural_pilot]: CNN: 12.24 ms por imagen (p95 20.88), 96 imágenes
+[python-7] [INFO] [1796667083.962339342] [neural_pilot]: CNN: 12.58 ms por imagen (p95 23.28), 98 imágenes
+[python-7] [INFO] [1796667102.282540940] [neural_pilot]: CNN: 11.87 ms por imagen (p95 20.80), 109 imágenes
+[python-7] [INFO] [1796667119.074589693] [neural_pilot]: CNN: 11.55 ms por imagen (p95 19.84), 102 imágenes
+[python-7] [INFO] [1796667137.697935244] [neural_pilot]: CNN: 12.41 ms por imagen (p95 25.76), 104 imágenes
+[python-7] [INFO] [1796667155.227984993] [neural_pilot]: CNN: 12.59 ms por imagen (p95 24.13), 95 imágenes
+[python-7] [INFO] [1796667173.755578888] [neural_pilot]: CNN: 13.85 ms por imagen (p95 27.84), 94 imágenes
+[python-7] [INFO] [1796667193.522964559] [neural_pilot]: CNN: 13.30 ms por imagen (p95 25.37), 97 imágenes
+[python-7] [INFO] [1796667211.337640765] [neural_pilot]: CNN: 13.23 ms por imagen (p95 23.33), 96 imágenes
+[python-7] [INFO] [1796667229.560262138] [neural_pilot]: CNN: 12.21 ms por imagen (p95 19.59), 106 imágenes
+[python-7] [INFO] [1796667246.922239397] [neural_pilot]: CNN: 14.12 ms por imagen (p95 25.02), 93 imágenes
+[lane_metrics.py-6] [INFO] [1796667248.059467526] [lane_metrics]: VUELTA 1: 226.6 s | e_y RMS 0.7 cm, máx 3.1 cm | e_psi RMS 1.6° | salidas parcial/total 0/0
+[lane_metrics.py-6] [INFO] [1796667248.099417437] [lane_metrics]: RESUMEN -> ../results/neural/gazebo/ppo_ccw_v0.25/summary.json: {"laps_completed": 1, "ey_rms": 0.006575701465236954, "ey_max": 0.03054329269522668, "partial_exits": 0, "total_exits": 0}
+[INFO] [lane_metrics.py-6]: process has finished cleanly [pid 49586]
+[INFO] [python-7]: sending signal 'SIGINT' to process[python-7]
+[INFO] [python-5]: sending signal 'SIGINT' to process[python-5]
+[INFO] [parameter_bridge-4]: sending signal 'SIGINT' to process[parameter_bridge-4]
+[INFO] [robot_state_publisher-2]: sending signal 'SIGINT' to process[robot_state_publisher-2]
+[INFO] [gz-1]: sending signal 'SIGINT' to process[gz-1]
+[parameter_bridge-4] [INFO] [1796667249.551223473] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[robot_state_publisher-2] [INFO] [1796667249.567094785] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [parameter_bridge-4]: process has finished cleanly [pid 48951]
+[INFO] [robot_state_publisher-2]: process has finished cleanly [pid 48946]
+[INFO] [python-5]: process has finished cleanly [pid 48955]
+[INFO] [python-7]: process has finished cleanly [pid 49590]
+[INFO] [gz-1]: process has finished cleanly [pid 48943]

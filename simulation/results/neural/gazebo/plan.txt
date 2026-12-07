@@ -1,0 +1,20 @@
+master_ccw_v0.25   master cnn ccw 0.25
+master_cw_v0.25    master cnn cw  0.25
+master_ccw_v0.40   master cnn ccw 0.40
+master_cw_v0.40    master cnn cw  0.40
+pp_ccw_v0.25       pp  cnn ccw 0.25
+pp_cw_v0.25        pp  cnn cw  0.25
+pp_ccw_v0.40       pp  cnn ccw 0.40
+pp_cw_v0.40        pp  cnn cw  0.40
+bc_ccw_v0.25       bc  cnn ccw 0.25
+bc_cw_v0.25        bc  cnn cw  0.25
+bc_ccw_v0.40       bc  cnn ccw 0.40
+bc_cw_v0.40        bc  cnn cw  0.40
+ppo_ccw_v0.25      ppo cnn ccw 0.25
+ppo_cw_v0.25       ppo cnn cw  0.25
+ppo_ccw_v0.40      ppo cnn ccw 0.40
+ppo_cw_v0.40       ppo cnn cw  0.40
+ppogt_ccw_v0.25    ppo gt  ccw 0.25
+ppogt_cw_v0.25     ppo gt  cw  0.25
+master_ideal_ccw_v0.25  master cnn ccw 0.25 actuator:=false
+master_ideal_cw_v0.25   master cnn cw  0.25 actuator:=false

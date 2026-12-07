@@ -1,0 +1,65 @@
+banco de errores (validación): {"n": 2331, "dt_s": 0.19799999999997908, "ade_cm": 2.907702885568142, "lat065_abs_p50_cm": 0.35468563437461853, "lat065_abs_p95_cm": 13.328954577445984, "lat065_frac_gt_10cm": 0.05405405405405406, "lat065_autocorr_1": 0.8721599302115016}
+ruido de percepción: banco de errores /home/josec/APEX/simulation/neural/runs/traj_finetune/err_bank_val.npz
+DAgger ronda 0 (β=1.00): 204800 muestras, MSE 0.0012
+DAgger ronda 1 (β=0.50): 409600 muestras, MSE 0.0008
+DAgger ronda 2 (β=0.25): 614400 muestras, MSE 0.0007
+DAgger ronda 3 (β=0.12): 819200 muestras, MSE 0.0006
+DAgger ronda 4 (β=0.06): 1024000 muestras, MSE 0.0006
+imitación: 80 s
+PPO it   0 | retorno ep. nan | fallas nan | |e_y| 3.3 cm | σ [0.202 0.202] | -1 s
+PPO it  10 | retorno ep. -977.2 | fallas 1.00 | |e_y| 4.6 cm | σ [0.202 0.202] | 8 s
+PPO it  20 | retorno ep. -67.4 | fallas 0.01 | |e_y| 4.8 cm | σ [0.201 0.202] | 19 s
+PPO it  30 | retorno ep. -16.7 | fallas 0.05 | |e_y| 3.1 cm | σ [0.189 0.203] | 29 s
+PPO it  40 | retorno ep. 413.3 | fallas 0.00 | |e_y| 2.2 cm | σ [0.172 0.199] | 37 s
+PPO it  50 | retorno ep. 765.0 | fallas 0.00 | |e_y| 2.5 cm | σ [0.157 0.194] | 47 s
+PPO it  60 | retorno ep. 769.6 | fallas 0.00 | |e_y| 1.3 cm | σ [0.144 0.188] | 57 s
+PPO it  70 | retorno ep. 867.5 | fallas 0.00 | |e_y| 1.3 cm | σ [0.133 0.178] | 64 s
+PPO it  80 | retorno ep. 921.2 | fallas 0.00 | |e_y| 1.1 cm | σ [0.123 0.168] | 73 s
+PPO it  90 | retorno ep. 967.8 | fallas 0.00 | |e_y| 0.9 cm | σ [0.114 0.158] | 81 s
+PPO it 100 | retorno ep. 1049.0 | fallas 0.00 | |e_y| 2.0 cm | σ [0.105 0.148] | 89 s
+PPO it 110 | retorno ep. 1063.0 | fallas 0.00 | |e_y| 1.0 cm | σ [0.098 0.14 ] | 95 s
+PPO it 120 | retorno ep. 1064.7 | fallas 0.00 | |e_y| 0.9 cm | σ [0.092 0.132] | 107 s
+PPO it 130 | retorno ep. 1061.3 | fallas 0.00 | |e_y| 1.3 cm | σ [0.087 0.126] | 114 s
+PPO it 140 | retorno ep. 1026.9 | fallas 0.00 | |e_y| 1.1 cm | σ [0.083 0.122] | 122 s
+PPO it 150 | retorno ep. 1064.7 | fallas 0.00 | |e_y| 2.2 cm | σ [0.079 0.117] | 129 s
+PPO it 160 | retorno ep. 1070.7 | fallas 0.00 | |e_y| 1.0 cm | σ [0.075 0.113] | 137 s
+PPO it 170 | retorno ep. 1054.2 | fallas 0.00 | |e_y| 0.9 cm | σ [0.072 0.108] | 145 s
+PPO it 180 | retorno ep. 1088.3 | fallas 0.00 | |e_y| 0.9 cm | σ [0.068 0.104] | 152 s
+PPO it 190 | retorno ep. 1097.2 | fallas 0.00 | |e_y| 1.3 cm | σ [0.065 0.099] | 158 s
+PPO it 200 | retorno ep. 1077.1 | fallas 0.00 | |e_y| 2.1 cm | σ [0.063 0.096] | 164 s
+PPO it 210 | retorno ep. 1070.0 | fallas 0.00 | |e_y| 1.0 cm | σ [0.061 0.093] | 171 s
+PPO it 220 | retorno ep. 1073.2 | fallas 0.00 | |e_y| 1.2 cm | σ [0.058 0.09 ] | 178 s
+PPO it 230 | retorno ep. 1060.5 | fallas 0.00 | |e_y| 1.3 cm | σ [0.057 0.087] | 184 s
+PPO it 240 | retorno ep. 1057.2 | fallas 0.00 | |e_y| 1.9 cm | σ [0.055 0.086] | 192 s
+PPO it 250 | retorno ep. 1041.3 | fallas 0.00 | |e_y| 2.3 cm | σ [0.054 0.085] | 200 s
+PPO it 260 | retorno ep. 1040.3 | fallas 0.00 | |e_y| 1.8 cm | σ [0.052 0.083] | 210 s
+PPO it 270 | retorno ep. 1016.6 | fallas 0.00 | |e_y| 1.3 cm | σ [0.051 0.081] | 217 s
+PPO it 280 | retorno ep. 1068.7 | fallas 0.00 | |e_y| 1.1 cm | σ [0.049 0.078] | 226 s
+PPO it 290 | retorno ep. 1085.7 | fallas 0.00 | |e_y| 1.0 cm | σ [0.047 0.076] | 236 s
+PPO it 300 | retorno ep. 1085.2 | fallas 0.00 | |e_y| 2.1 cm | σ [0.045 0.073] | 245 s
+PPO it 310 | retorno ep. 1093.1 | fallas 0.00 | |e_y| 1.3 cm | σ [0.044 0.071] | 254 s
+PPO it 320 | retorno ep. 1099.4 | fallas 0.00 | |e_y| 1.2 cm | σ [0.043 0.069] | 262 s
+PPO it 330 | retorno ep. 1047.3 | fallas 0.00 | |e_y| 1.3 cm | σ [0.042 0.067] | 270 s
+PPO it 340 | retorno ep. 1051.9 | fallas 0.00 | |e_y| 1.3 cm | σ [0.04  0.065] | 278 s
+PPO it 350 | retorno ep. 1081.6 | fallas 0.00 | |e_y| 2.2 cm | σ [0.039 0.064] | 288 s
+PPO it 360 | retorno ep. 1070.9 | fallas 0.00 | |e_y| 1.6 cm | σ [0.038 0.064] | 298 s
+PPO it 370 | retorno ep. 1083.4 | fallas 0.00 | |e_y| 1.2 cm | σ [0.037 0.063] | 306 s
+PPO it 380 | retorno ep. 1064.8 | fallas 0.00 | |e_y| 1.4 cm | σ [0.037 0.061] | 318 s
+PPO it 390 | retorno ep. 1113.8 | fallas 0.00 | |e_y| 1.0 cm | σ [0.036 0.06 ] | 328 s
+PPO it 399 | retorno ep. 1114.7 | fallas 0.00 | |e_y| 1.3 cm | σ [0.035 0.059] | 340 s
+v0.25_nominal PP (trayectoria verdadera)   e_y RMS 2.36 cm, máx 6.4 cm, salidas/vuelta 0.00, fallas 0/16, vuelta 255 s
+v0.25_nominal PP (trayectoria con ruido)   e_y RMS 2.36 cm, máx 6.4 cm, salidas/vuelta 0.00, fallas 0/16, vuelta 255 s
+v0.25_nominal Imitación (DAgger)           e_y RMS 2.47 cm, máx 6.5 cm, salidas/vuelta 0.00, fallas 0/16, vuelta 255 s
+v0.25_nominal PPO                          e_y RMS 1.18 cm, máx 4.6 cm, salidas/vuelta 0.00, fallas 0/16, vuelta 214 s
+v0.25_aleatorizado PP (trayectoria verdadera)   e_y RMS 3.91 cm, máx 13.7 cm, salidas/vuelta 1.19, fallas 0/16, vuelta 256 s
+v0.25_aleatorizado PP (trayectoria con ruido)   e_y RMS 3.99 cm, máx 14.5 cm, salidas/vuelta 1.56, fallas 0/16, vuelta 256 s
+v0.25_aleatorizado Imitación (DAgger)           e_y RMS 3.98 cm, máx 13.6 cm, salidas/vuelta 1.44, fallas 0/16, vuelta 257 s
+v0.25_aleatorizado PPO                          e_y RMS 1.47 cm, máx 6.1 cm, salidas/vuelta 0.00, fallas 0/16, vuelta 214 s
+v0.40_nominal PP (trayectoria verdadera)   e_y RMS 4.35 cm, máx 14.2 cm, salidas/vuelta 3.62, fallas 0/16, vuelta 160 s
+v0.40_nominal PP (trayectoria con ruido)   e_y RMS 4.35 cm, máx 14.2 cm, salidas/vuelta 3.62, fallas 0/16, vuelta 160 s
+v0.40_nominal Imitación (DAgger)           e_y RMS 4.55 cm, máx 14.8 cm, salidas/vuelta 3.75, fallas 0/16, vuelta 161 s
+v0.40_nominal PPO                          e_y RMS 1.31 cm, máx 6.7 cm, salidas/vuelta 0.00, fallas 0/16, vuelta 134 s
+v0.40_aleatorizado PP (trayectoria verdadera)   e_y RMS 6.94 cm, máx 26.3 cm, salidas/vuelta 12.94, fallas 0/16, vuelta 162 s
+v0.40_aleatorizado PP (trayectoria con ruido)   e_y RMS 8.03 cm, máx 30.4 cm, salidas/vuelta 10.19, fallas 6/16, vuelta 161 s
+v0.40_aleatorizado Imitación (DAgger)           e_y RMS 7.46 cm, máx 30.3 cm, salidas/vuelta 15.00, fallas 1/16, vuelta 163 s
+v0.40_aleatorizado PPO                          e_y RMS 2.14 cm, máx 14.1 cm, salidas/vuelta 0.25, fallas 0/16, vuelta 134 s

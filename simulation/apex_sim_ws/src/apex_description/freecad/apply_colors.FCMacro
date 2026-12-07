@@ -1,0 +1,20 @@
+# -*- coding: utf-8 -*-
+# Abrir APEX.FCStd en FreeCAD (GUI) y ejecutar esta macro: aplica a cada pieza el
+# color guardado en su propiedad URDF "Color" (freecadcmd no guarda colores de vista)
+# y oculta las piezas internas (ExportVisual = False).
+import FreeCAD as App
+import FreeCADGui as Gui
+
+doc = App.ActiveDocument
+for o in doc.Objects:
+    if o.TypeId != "Part::Feature" or "Color" not in o.PropertiesList:
+        continue
+    r, g, b = o.Color
+    vo = o.ViewObject
+    try:
+        vo.ShapeColor = (r, g, b)
+    except Exception:
+        pass
+    vo.Visibility = bool(getattr(o, "ExportVisual", True))
+Gui.SendMsgToActiveView("ViewFit")
+Gui.activeDocument().activeView().viewIsometric()

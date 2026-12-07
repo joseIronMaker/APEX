@@ -1,0 +1,48 @@
+[INFO] [launch]: All log files can be found below /home/josec/.ros/log/2026-12-07-11-58-01-350349-jose-38350
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [gz-1]: process started with pid [38361]
+[INFO] [robot_state_publisher-2]: process started with pid [38362]
+[INFO] [create-3]: process started with pid [38363]
+[INFO] [parameter_bridge-4]: process started with pid [38364]
+[INFO] [python-5]: process started with pid [38365]
+[create-3] [INFO] [1796666281.957272422] [ros_gz_sim]: Waiting messages on topic [robot_description].
+[robot_state_publisher-2] [INFO] [1796666281.982386066] [robot_state_publisher]: Robot initialized
+[python-5] [INFO] [1796666282.822259189] [actuator_model]: actuador: retardo 80 ms, τv 0.15 s, τδ 0.06 s, sesgo 0.020 rad, asimetría 0.08
+[parameter_bridge-4] [INFO] [1796666283.005495119] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/clock (gz.msgs.Clock) -> /clock (rosgraph_msgs/msg/Clock)] (Lazy 0)
+[parameter_bridge-4] [INFO] [1796666283.007377895] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/cmd_vel (geometry_msgs/msg/Twist) -> /model/apex/cmd_vel (gz.msgs.Twist)] (Lazy 0)
+[parameter_bridge-4] [INFO] [1796666283.013772727] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/ascamera_hp60c/camera_publisher/rgb0/image (gz.msgs.Image) -> /ascamera_hp60c/camera_publisher/rgb0/image (sensor_msgs/msg/Image)] (Lazy 0)
+[parameter_bridge-4] [INFO] [1796666283.018351908] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/ascamera_hp60c/camera_publisher/rgb0/camera_info (gz.msgs.CameraInfo) -> /ascamera_hp60c/camera_publisher/rgb0/camera_info (sensor_msgs/msg/CameraInfo)] (Lazy 0)
+[create-3] [INFO] [1796666283.020536866] [ros_gz_sim]: Entity creation successful.
+[parameter_bridge-4] [INFO] [1796666283.021323419] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/scan (gz.msgs.LaserScan) -> /scan (sensor_msgs/msg/LaserScan)] (Lazy 0)
+[parameter_bridge-4] [INFO] [1796666283.028011557] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/imu/data_raw (gz.msgs.IMU) -> /imu/data_raw (sensor_msgs/msg/Imu)] (Lazy 0)
+[parameter_bridge-4] [INFO] [1796666283.031216071] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/model/apex/joint_states (gz.msgs.Model) -> /joint_states (sensor_msgs/msg/JointState)] (Lazy 0)
+[parameter_bridge-4] [INFO] [1796666283.033488582] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/model/apex/odometry (gz.msgs.Odometry) -> /odom (nav_msgs/msg/Odometry)] (Lazy 0)
+[parameter_bridge-4] [INFO] [1796666283.042449308] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/model/apex/tf (gz.msgs.Pose_V) -> /tf (tf2_msgs/msg/TFMessage)] (Lazy 0)
+[parameter_bridge-4] [INFO] [1796666283.046797446] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/model/apex/ground_truth (gz.msgs.Odometry) -> /ground_truth/odom (nav_msgs/msg/Odometry)] (Lazy 0)
+[INFO] [create-3]: process has finished cleanly [pid 38363]
+[gz-1] [1;33mWarning [Utils.cc:132][0m [/sdf/model[@name="apex"]/link[@name="base_footprint"]/sensor[@name="hp60c_rgb"]/gz_frame_id:<urdf-string>:L0]: XML Element[gz_frame_id], child of element[sensor], not defined in SDF. Copying[gz_frame_id] as children of [sensor].
+[gz-1] [1;33mWarning [Utils.cc:132][0m [/sdf/model[@name="apex"]/link[@name="base_footprint"]/sensor[@name="imu"]/gz_frame_id:<urdf-string>:L0]: XML Element[gz_frame_id], child of element[sensor], not defined in SDF. Copying[gz_frame_id] as children of [sensor].
+[gz-1] [1;33mWarning [Utils.cc:132][0m [/sdf/model[@name="apex"]/link[@name="base_footprint"]/sensor[@name="c1_lidar"]/gz_frame_id:<urdf-string>:L0]: XML Element[gz_frame_id], child of element[sensor], not defined in SDF. Copying[gz_frame_id] as children of [sensor].
+[gz-1] [1;33m[Wrn] [Ogre2Camera.cc:423] [0m[1;33mOgre2Camera::SetVisibilityMask: Mask bits [0m[1;33mc0000000[0m[1;33m are set but will be ignored as they conflict with the [0m[1;33mreserved bits used internally by the ogre2 backend.[0m[1;33m[0m
+[parameter_bridge-4] [INFO] [1796666286.897120392] [ros_gz_bridge]: Passing message from ROS geometry_msgs/msg/Twist to Gazebo gz.msgs.Twist (showing msg only once per type)
+[INFO] [lane_metrics.py-6]: process started with pid [38597]
+[INFO] [python-7]: process started with pid [38598]
+[lane_metrics.py-6] [INFO] [1796666289.425227063] [lane_metrics]: pista 53.62 m | sentido CW | carril right (d_ref=+0.20 m) | umbral parcial 0.098 m, total 0.302 m | salida -> /home/josec/APEX/simulation/neural/../results/neural/gazebo/bc_cw_v0.40
+[python-7] [INFO] [1796666296.890700680] [neural_pilot]: neural_pilot: controlador bc, trayectoria cnn, v_max 0.40 m/s, cuda
+[python-7] [INFO] [1796666308.040273321] [neural_pilot]: CNN: 29.44 ms por imagen (p95 20.59), 62 imágenes
+[python-7] [INFO] [1796666327.761091613] [neural_pilot]: CNN: 11.65 ms por imagen (p95 16.53), 95 imágenes
+[lane_metrics.py-6] [WARN] [1796666339.419055752] [lane_metrics]: SALIDA TOTAL a 8.22 m de avance (s = 27.28 m)
+[lane_metrics.py-6] [INFO] [1796666339.423336567] [lane_metrics]: RESUMEN -> /home/josec/APEX/simulation/neural/../results/neural/gazebo/bc_cw_v0.40/summary.json: {"laps_completed": 0, "ey_rms": 0.08878993401617175, "ey_max": 0.30346228159217187, "partial_exits": 2, "total_exits": 1}
+[INFO] [lane_metrics.py-6]: process has finished cleanly [pid 38597]
+[INFO] [python-7]: sending signal 'SIGINT' to process[python-7]
+[INFO] [python-5]: sending signal 'SIGINT' to process[python-5]
+[INFO] [parameter_bridge-4]: sending signal 'SIGINT' to process[parameter_bridge-4]
+[INFO] [robot_state_publisher-2]: sending signal 'SIGINT' to process[robot_state_publisher-2]
+[INFO] [gz-1]: sending signal 'SIGINT' to process[gz-1]
+[robot_state_publisher-2] [INFO] [1796666339.724148258] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[parameter_bridge-4] [INFO] [1796666339.724242165] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[INFO] [robot_state_publisher-2]: process has finished cleanly [pid 38362]
+[INFO] [parameter_bridge-4]: process has finished cleanly [pid 38364]
+[INFO] [python-5]: process has finished cleanly [pid 38365]
+[INFO] [gz-1]: process has finished cleanly [pid 38361]
+[INFO] [python-7]: process has finished cleanly [pid 38598]

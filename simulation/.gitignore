@@ -1,0 +1,12 @@
+# colcon
+apex_sim_ws/build/
+apex_sim_ws/install/
+apex_sim_ws/log/
+# datos sintéticos generados (1.3 GB; se regeneran con neural/run_experiments.sh data)
+neural/data/
+# compilación LaTeX
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.blg
+paper/main.pdf

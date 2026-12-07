@@ -1,0 +1,259 @@
+<?xml version="1.0"?>
+<!-- GENERADO por freecad_to_urdf.py a partir de freecad/APEX.FCStd.
+     No editar a mano: cambiar config/apex_params.yaml y regenerar. -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+<xacro:macro name="apex_geometry">
+  <link name="base_link">
+    <inertial>
+      <origin xyz="0.0835373 0 0.0360085" rpy="0 0 0"/>
+      <mass value="1.93"/>
+      <inertia ixx="0.00440866" ixy="0" ixz="5.73474e-05" iyy="0.0100206" iyz="0" izz="0.00977354"/>
+    </inertial>
+    <visual name="base_link_black">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://apex_description/meshes/base_link_black.stl"/></geometry>
+      <material name="apex_black"><color rgba="0.08 0.08 0.09 1"/></material>
+    </visual>
+    <visual name="base_link_dark">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://apex_description/meshes/base_link_dark.stl"/></geometry>
+      <material name="apex_dark"><color rgba="0.18 0.18 0.2 1"/></material>
+    </visual>
+    <visual name="base_link_silver">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://apex_description/meshes/base_link_silver.stl"/></geometry>
+      <material name="apex_silver"><color rgba="0.75 0.76 0.78 1"/></material>
+    </visual>
+    <visual name="base_link_red">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://apex_description/meshes/base_link_red.stl"/></geometry>
+      <material name="apex_red"><color rgba="0.62 0.1 0.1 1"/></material>
+    </visual>
+    <visual name="base_link_white">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://apex_description/meshes/base_link_white.stl"/></geometry>
+      <material name="apex_white"><color rgba="0.95 0.95 0.92 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0.086 0 0.06275" rpy="0 0 0"/>
+      <geometry><box size="0.262 0.16 0.1345"/></geometry>
+    </collision>
+  </link>
+  <link name="rear_left_wheel">
+    <inertial>
+      <origin xyz="6.64406e-12 0 -4.04422e-11" rpy="0 0 0"/>
+      <mass value="0.06"/>
+      <inertia ixx="2.06106e-05" ixy="0" ixz="0" iyy="3.46945e-05" iyz="0" izz="2.06106e-05"/>
+    </inertial>
+    <visual name="rear_left_wheel_rubber">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://apex_description/meshes/rear_left_wheel_rubber.stl"/></geometry>
+      <material name="apex_rubber"><color rgba="0.05 0.05 0.05 1"/></material>
+    </visual>
+    <visual name="rear_left_wheel_rim">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://apex_description/meshes/rear_left_wheel_rim.stl"/></geometry>
+      <material name="apex_rim"><color rgba="0.8 0.62 0.2 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.0325" length="0.027"/></geometry>
+    </collision>
+  </link>
+  <link name="front_left_steer">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.02"/>
+      <inertia ixx="1.2e-06" ixy="0" ixz="0" iyy="1.28667e-06" iyz="0" izz="5.66667e-07"/>
+    </inertial>
+    <visual name="front_left_steer_dark">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://apex_description/meshes/front_left_steer_dark.stl"/></geometry>
+      <material name="apex_dark"><color rgba="0.18 0.18 0.2 1"/></material>
+    </visual>
+  </link>
+  <link name="front_left_wheel">
+    <inertial>
+      <origin xyz="6.64406e-12 0 -4.04422e-11" rpy="0 0 0"/>
+      <mass value="0.06"/>
+      <inertia ixx="2.06106e-05" ixy="0" ixz="0" iyy="3.46945e-05" iyz="0" izz="2.06106e-05"/>
+    </inertial>
+    <visual name="front_left_wheel_rubber">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://apex_description/meshes/front_left_wheel_rubber.stl"/></geometry>
+      <material name="apex_rubber"><color rgba="0.05 0.05 0.05 1"/></material>
+    </visual>
+    <visual name="front_left_wheel_rim">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://apex_description/meshes/front_left_wheel_rim.stl"/></geometry>
+      <material name="apex_rim"><color rgba="0.8 0.62 0.2 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.0325" length="0.027"/></geometry>
+    </collision>
+  </link>
+  <link name="rear_right_wheel">
+    <inertial>
+      <origin xyz="6.64406e-12 0 -4.04422e-11" rpy="0 0 0"/>
+      <mass value="0.06"/>
+      <inertia ixx="2.06106e-05" ixy="0" ixz="0" iyy="3.46945e-05" iyz="0" izz="2.06106e-05"/>
+    </inertial>
+    <visual name="rear_right_wheel_rubber">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://apex_description/meshes/rear_right_wheel_rubber.stl"/></geometry>
+      <material name="apex_rubber"><color rgba="0.05 0.05 0.05 1"/></material>
+    </visual>
+    <visual name="rear_right_wheel_rim">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://apex_description/meshes/rear_right_wheel_rim.stl"/></geometry>
+      <material name="apex_rim"><color rgba="0.8 0.62 0.2 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.0325" length="0.027"/></geometry>
+    </collision>
+  </link>
+  <link name="front_right_steer">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.02"/>
+      <inertia ixx="1.2e-06" ixy="0" ixz="0" iyy="1.28667e-06" iyz="0" izz="5.66667e-07"/>
+    </inertial>
+    <visual name="front_right_steer_dark">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://apex_description/meshes/front_right_steer_dark.stl"/></geometry>
+      <material name="apex_dark"><color rgba="0.18 0.18 0.2 1"/></material>
+    </visual>
+  </link>
+  <link name="front_right_wheel">
+    <inertial>
+      <origin xyz="6.64406e-12 0 -4.04422e-11" rpy="0 0 0"/>
+      <mass value="0.06"/>
+      <inertia ixx="2.06106e-05" ixy="0" ixz="0" iyy="3.46945e-05" iyz="0" izz="2.06106e-05"/>
+    </inertial>
+    <visual name="front_right_wheel_rubber">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://apex_description/meshes/front_right_wheel_rubber.stl"/></geometry>
+      <material name="apex_rubber"><color rgba="0.05 0.05 0.05 1"/></material>
+    </visual>
+    <visual name="front_right_wheel_rim">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://apex_description/meshes/front_right_wheel_rim.stl"/></geometry>
+      <material name="apex_rim"><color rgba="0.8 0.62 0.2 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.0325" length="0.027"/></geometry>
+    </collision>
+  </link>
+  <link name="camera_link">
+    <inertial>
+      <origin xyz="-0.00685185 0 0" rpy="0 0 0"/>
+      <mass value="0.081"/>
+      <inertia ixx="3.85188e-05" ixy="0" ixz="0" iyy="7.3794e-06" iyz="0" izz="3.77368e-05"/>
+    </inertial>
+    <visual name="camera_link_dark">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://apex_description/meshes/camera_link_dark.stl"/></geometry>
+      <material name="apex_dark"><color rgba="0.18 0.18 0.2 1"/></material>
+    </visual>
+    <visual name="camera_link_black">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://apex_description/meshes/camera_link_black.stl"/></geometry>
+      <material name="apex_black"><color rgba="0.08 0.08 0.09 1"/></material>
+    </visual>
+  </link>
+  <link name="camera_optical_frame">
+  </link>
+  <link name="laser">
+    <inertial>
+      <origin xyz="0 0 -0.0110661" rpy="0 0 0"/>
+      <mass value="0.11"/>
+      <inertia ixx="3.84447e-05" ixy="0" ixz="0" iyy="3.84447e-05" iyz="0" izz="4.85504e-05"/>
+    </inertial>
+    <visual name="laser_dark">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="package://apex_description/meshes/laser_dark.stl"/></geometry>
+      <material name="apex_dark"><color rgba="0.18 0.18 0.2 1"/></material>
+    </visual>
+  </link>
+  <link name="imu_link">
+  </link>
+  <link name="base_footprint">
+  </link>
+  <joint name="base_link_joint" type="fixed">
+    <origin xyz="0 0 0.0325" rpy="0 0 0"/>
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+  </joint>
+  <joint name="rear_left_wheel_joint" type="continuous">
+    <origin xyz="0 0.0885 0" rpy="0 0 0"/>
+    <parent link="base_link"/>
+    <child link="rear_left_wheel"/>
+    <axis xyz="0 1 0"/>
+    <limit effort="5.0" velocity="60.0"/>
+    <dynamics damping="0.001" friction="0.0"/>
+  </joint>
+  <joint name="front_left_steer_joint" type="revolute">
+    <origin xyz="0.2 0.075 0" rpy="0 0 0"/>
+    <parent link="base_link"/>
+    <child link="front_left_steer"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.55" upper="0.55" effort="5.0" velocity="6.0"/>
+    <dynamics damping="0.001" friction="0.0"/>
+  </joint>
+  <joint name="front_left_wheel_joint" type="continuous">
+    <origin xyz="0 0.0135 0" rpy="0 0 0"/>
+    <parent link="front_left_steer"/>
+    <child link="front_left_wheel"/>
+    <axis xyz="0 1 0"/>
+    <limit effort="5.0" velocity="60.0"/>
+    <dynamics damping="0.001" friction="0.0"/>
+  </joint>
+  <joint name="rear_right_wheel_joint" type="continuous">
+    <origin xyz="0 -0.0885 0" rpy="0 0 0"/>
+    <parent link="base_link"/>
+    <child link="rear_right_wheel"/>
+    <axis xyz="0 1 0"/>
+    <limit effort="5.0" velocity="60.0"/>
+    <dynamics damping="0.001" friction="0.0"/>
+  </joint>
+  <joint name="front_right_steer_joint" type="revolute">
+    <origin xyz="0.2 -0.075 0" rpy="0 0 0"/>
+    <parent link="base_link"/>
+    <child link="front_right_steer"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.55" upper="0.55" effort="5.0" velocity="6.0"/>
+    <dynamics damping="0.001" friction="0.0"/>
+  </joint>
+  <joint name="front_right_wheel_joint" type="continuous">
+    <origin xyz="0 -0.0135 0" rpy="0 0 0"/>
+    <parent link="front_right_steer"/>
+    <child link="front_right_wheel"/>
+    <axis xyz="0 1 0"/>
+    <limit effort="5.0" velocity="60.0"/>
+    <dynamics damping="0.001" friction="0.0"/>
+  </joint>
+  <joint name="camera_link_joint" type="fixed">
+    <origin xyz="0.15 0 0.16" rpy="0 0.02 0"/>
+    <parent link="base_link"/>
+    <child link="camera_link"/>
+  </joint>
+  <joint name="camera_optical_frame_joint" type="fixed">
+    <origin xyz="0 0 0" rpy="-1.5708 0 -1.5708"/>
+    <parent link="camera_link"/>
+    <child link="camera_optical_frame"/>
+  </joint>
+  <joint name="laser_joint" type="fixed">
+    <origin xyz="0.205 0 0.02" rpy="0 0 0"/>
+    <parent link="base_link"/>
+    <child link="laser"/>
+  </joint>
+  <joint name="imu_link_joint" type="fixed">
+    <origin xyz="0.08 0 0.02" rpy="0 0 0"/>
+    <parent link="base_link"/>
+    <child link="imu_link"/>
+  </joint>
+</xacro:macro>
+</robot>

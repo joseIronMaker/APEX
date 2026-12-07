@@ -1,0 +1,28 @@
+{
+  "time_s": 207.94,
+  "samples": 10371,
+  "ey_rms": 0.008896407280207705,
+  "ey_mean": 0.003907207077395161,
+  "ey_max": 0.03643354734044377,
+  "ey_p95": 0.01816446738683411,
+  "epsi_rms": 0.016171436687056152,
+  "epsi_max": 0.09804160483961155,
+  "v_mean": 0.24586343327297777,
+  "delta_rate_rms": 0.1114979625866902,
+  "partial_exits": 0,
+  "total_exits": 0,
+  "time_out_of_lane_s": 0.0,
+  "label": "ppogt_cw_v0.25",
+  "laps_completed": 1,
+  "distance_m": 53.61701558544849,
+  "track_length_m": 53.617015585448286,
+  "direction": "cw",
+  "lane": "right",
+  "thresholds_m": {
+    "partial": 0.09800000000000002,
+    "total": 0.302
+  },
+  "failed": false,
+  "failure": null,
+  "wall_time": "2026-12-07 12:23:03"
+}

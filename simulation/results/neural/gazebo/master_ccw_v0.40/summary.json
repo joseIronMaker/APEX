@@ -1,0 +1,32 @@
+{
+  "time_s": 13.059999999999999,
+  "samples": 654,
+  "ey_rms": 0.0780284453560032,
+  "ey_mean": 0.0314095432713009,
+  "ey_max": 0.3021978663078676,
+  "ey_p95": 0.2193880142777438,
+  "epsi_rms": 0.18157459951378455,
+  "epsi_max": 0.6107777728806774,
+  "v_mean": 0.34678494223246586,
+  "delta_rate_rms": 0.6891093874896927,
+  "partial_exits": 1,
+  "total_exits": 1,
+  "time_out_of_lane_s": 1.58,
+  "label": "master_ccw_v0.40",
+  "laps_completed": 0,
+  "distance_m": 4.343150000000001,
+  "track_length_m": 53.617015585448286,
+  "direction": "ccw",
+  "lane": "right",
+  "thresholds_m": {
+    "partial": 0.09800000000000002,
+    "total": 0.302
+  },
+  "failed": true,
+  "failure": {
+    "time_s": 13.059999999999999,
+    "progress_m": 4.343150000000001,
+    "s_m": 37.84848
+  },
+  "wall_time": "2026-12-07 11:17:10"
+}

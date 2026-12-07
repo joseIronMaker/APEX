@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<!--
+  APEX (Yahboom ROSMASTER-A1, Ackermann) — descripción principal.
+    apex_geometry.urdf.xacro : generado desde FreeCAD (freecad/freecad_to_urdf.py)
+    apex.gazebo.xacro        : sensores y plugins de Gazebo Harmonic
+  Todas las dimensiones salen de config/apex_params.yaml.
+-->
+<robot name="apex" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="sim" default="true"/>
+  <xacro:property name="P"
+    value="${xacro.load_yaml('$(find apex_description)/config/apex_params.yaml')}"/>
+
+  <xacro:include filename="$(find apex_description)/urdf/apex_geometry.urdf.xacro"/>
+  <xacro:apex_geometry/>
+
+  <xacro:if value="$(arg sim)">
+    <xacro:include filename="$(find apex_description)/urdf/apex.gazebo.xacro"/>
+    <xacro:apex_gazebo P="${P}"/>
+  </xacro:if>
+</robot>

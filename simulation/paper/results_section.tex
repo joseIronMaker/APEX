@@ -1,0 +1,78 @@
+% Resultados — los números vienen de results_macros.tex (generado por make_paper_assets.py).
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_twin.jpg}
+\caption{Gemelo digital. (a)~Modelo de APEX (FreeCAD$\to$URDF) en Gazebo. (b)~Pista TMR 2026 reconstruida ($12\times8$~m). (c)~Cámara simulada con el trapecio de la homografía del robot. (d)~Vista de pájaro resultante: el carril mide 236.3~px, contra 235~px en el robot real.}
+\label{fig:twin}
+\end{figure}
+
+\subsection{Datos}
+Los recorridos produjeron \NtrainImg{} imágenes de entrenamiento, \NvalImg{} de validación y \NtestImg{} de prueba (una de cada dos imágenes), además de \NARXtrainSteps{} pasos de \SI{50}{ms} para la identificación. La vista de pájaro mide \SI{0.54}{m} de ancho y el carril \SI{0.40}{m}, así que basta un desplazamiento lateral moderado para que una línea salga de la imagen: en el \FracOneLine\,\% de las imágenes de prueba solo se ve una línea del carril.
+
+\subsection{Trayectoria}\label{sec:res-traj}
+La Tabla~\ref{tab:traj} compara los métodos en los \NtestImg{} cuadros de prueba. La U-Net~v4.1 original, entrenada con imágenes reales, no transfiere a la simulación: su mIoU cae a \MIoUorig{} (0.856 con imágenes reales) y el método actual con ella queda en \ADEorig{}~cm de ADE, al nivel de suponer el carril recto. Reentrenada con las máscaras sintéticas (mIoU de \MIoUsim{}), el método actual llega a \ADEpoly{}~cm de ADE y \FDEpoly{}~cm de FDE. La CNN propuesta reduce el error a \ADEcnn{}~cm y \FDEcnn{}~cm (\ADEreduction\,\% menos de ADE en los cuadros donde ambos estiman y \FDEreduction\,\% menos de FDE), con cobertura total. La mayor diferencia aparece cuando solo se ve una línea (\ADEcnnOne{} contra \ADEpolyOne{}~cm) y en curva (\ADEcnnCurve{} contra \ADEpolyCurve{}~cm). La Fig.~\ref{fig:errs} muestra la causa: el error del polinomio crece rápido fuera de la ventana visible, mientras que el de la CNN apenas cambia con la distancia (Fig.~\ref{fig:examples}).
+
+Sobre las variantes, entrenar la misma red desde cero da \ADEscratch{}~cm y el codificador congelado \ADEfrozen{}~cm. Con \NtrainImg{} imágenes sintéticas, el preentrenamiento con imágenes reales no aporta. Congelarlo empeora el resultado porque sus características son del dominio real. Para el robot físico, con menos etiquetas y otro dominio, se espera lo contrario, lo que se deja para el trabajo con datos reales. Para el resto del trabajo se mantuvo la variante con codificador ajustado, fijada de antemano; su diferencia con la entrenada desde cero (\SI{0.2}{cm}) es despreciable frente a los errores de control. La inferencia toma \LatCNNgpu{}~ms por imagen en la GPU de desarrollo (RTX 5050 portátil).
+
+El error de la CNN depende fuertemente del estado (Fig.~\ref{fig:erroff}). Con el vehículo a menos de \SI{6}{cm} del centro, el p95 del error lateral es de \ErrSmallPninetyfive~cm. Con $|e_y|\ge\SI{10}{cm}$ (el \FracBig\,\% de la validación) sube a \ErrBigPninetyfive~cm, y el \ErrBigFrac\,\% de esos cuadros tiene más de \SI{10}{cm} de error. El error medio apunta hacia el vehículo, es decir, la red subestima el desplazamiento.
+
+\input{tab_traj}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_error_vs_s.pdf}
+\caption{Error medio por punto de la trayectoria según la distancia de arco. La franja gris es la ventana visible de la vista de pájaro; los demás puntos se infieren.}
+\label{fig:errs}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{fig_examples.pdf}
+\caption{Ejemplos de prueba en vista superior métrica: la imagen de entrada de la red colocada en su huella real sobre el piso (0.57–0.77~m por delante del eje trasero, $\blacktriangle$) y los diez puntos de la trayectoria. La mayoría de los puntos queda fuera de la imagen y se infiere. Verdad de terreno ($\circ$), método actual con la U-Net ajustada ($\times$) y CNN propuesta ($\bullet$).}
+\label{fig:examples}
+\end{figure*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_err_offset.pdf}
+\caption{Error lateral de la CNN (validación) según el desplazamiento real del vehículo. Lejos del centro solo se ve una línea; la red no sabe cuál es y \emph{recentra} su estimación: el error crece hacia el vehículo hasta igualar el desplazamiento. Este banco de errores es el ruido de percepción del simulador neuronal.}
+\label{fig:erroff}
+\end{figure}
+
+\subsection{Simulador neuronal}
+La Tabla~\ref{tab:narx} resume la identificación en simulación libre sobre recorridos no vistos: el modelo recibe solo los comandos durante toda la secuencia. El modelo cinemático ideal, que es el que usa implícitamente la ley actual, explica razonablemente la velocidad, pero no la velocidad de guiñada (FIT de \FITkinR\,\%). Ignora el retardo y la dinámica del servo, así que se adelanta a la respuesta real y la exagera (Fig.~\ref{fig:narx}). El ARX lineal captura bien el lazo de velocidad, que es casi lineal (FIT de \FITarxV\,\%), pero en guiñada se queda en \FITarxR\,\%. La NARX alcanza \FITnarxR\,\% en guiñada y \FITnarxV\,\% en velocidad. Al integrar la pose, el error de posición tras \SI{5}{s} baja de \PosKin{}~cm (cinemático) y \PosArx{}~cm (ARX) a \PosNarx{}~cm. La diferencia viene de las no linealidades del lado de la dirección: asimetría, límite de velocidad y saturación del servo, y la relación $\tan\delta$. La NARX tiene \ParamsNARX{} parámetros. El simulador neuronal completo (NARX, integración y geometría, 512 entornos en la GPU) corre unas \RLspeedup{} veces más rápido que el tiempo real, incluida la actualización de PPO; Gazebo con la cámara corre a $\approx$0.3 veces el tiempo real.
+
+\input{tab_narx}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_narx.pdf}
+\caption{Simulación libre de \SI{20}{s} de un recorrido de prueba: salida de Gazebo y de los tres modelos, que solo reciben los comandos.}
+\label{fig:narx}
+\end{figure}
+
+\subsection{Política en el simulador neuronal}
+La imitación por DAgger reproduce al experto en 80~s de entrenamiento. Desde ella, PPO entrenó \RLsteps{}~M pasos (\RLsimHours{}~h de manejo simulado) en \RLppoMin{}~min (Fig.~\ref{fig:ppo}). La Tabla~\ref{tab:rlnarx} evalúa los controladores en el simulador neuronal con aleatorización: retardo y sesgo distintos en cada episodio, y el error real de la CNN reproducido del banco. Pure Pursuit empeora casi lo mismo con la trayectoria verdadera que con la ruidosa (\RLnarxPpA{} contra 3.91~cm a 0.25~m/s). Su límite no es la percepción, sino el retardo y el sesgo, que una ley geométrica sin modelo no compensa. La imitación hereda ese límite. PPO reduce el error lateral a \RLnarxPpoA{}~cm a 0.25~m/s y a \RLnarxPpoB{}~cm a 0.40~m/s, frente a \RLnarxPpB{}~cm de Pure Pursuit con la trayectoria ruidosa. Además prácticamente elimina las salidas parciales (0.25 por vuelta contra 10 a 0.40~m/s) y no falla en ninguna de las 16 vueltas, contra 6 de Pure Pursuit. Al mismo tiempo da la vuelta un 16–17\,\% más rápido, porque mantiene la velocidad en las curvas en lugar de reducirla con la curvatura. Su observación incluye $\dot\psi$ y la acción anterior, de modo que puede inferir cuánto gira realmente el vehículo frente a lo que se le pidió, y con ello compensar el sesgo y el retardo del episodio.
+
+\input{tab_rlnarx}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_ppo.pdf}
+\caption{Entrenamiento de PPO desde la política de imitación (512 entornos en el simulador NARX con aleatorización).}
+\label{fig:ppo}
+\end{figure}
+
+\subsection{Lazo cerrado en Gazebo}
+La Tabla~\ref{tab:gazebo} y la Fig.~\ref{fig:gazebo} resumen el lazo cerrado en Gazebo, que es un simulador distinto de aquel en el que se entrenaron las políticas. Con el modelo de actuadores, el controlador actual no completa ninguna vuelta: sale del carril a los 19 y 24~m a 0.25~m/s, y a los 4 y 11~m a 0.40~m/s. Antes de salir oscila con amplitud cercana a \SI{10}{cm}, el efecto típico de un retardo sobre una ley proporcional. Las salidas ocurren en las curvas cerradas ($R=1.1$–\SI{1.4}{m}), donde su detector clásico pierde una línea o la confunde con la otra. La ablación sin modelo de actuadores muestra que la planta no explica toda la falla: sin retardo completa la vuelta en CW, pero con 7 salidas parciales, y en CCW sale en la misma curva.
+
+Los tres controladores que usan la CNN completan las cuatro vueltas a 0.25~m/s sin salidas parciales. PPO reduce el error lateral RMS a \GZPpoA{}~cm, frente a \GZPpA{}~cm de Pure Pursuit y \GZBcA{}~cm de la imitación, con un máximo de \SI{3}{cm} y vueltas un 15–18\,\% más rápidas. Con la trayectoria verdadera, la misma política logra \GZPpogtA{}~cm: cuando el vehículo va centrado, la CNN no limita el desempeño, como anticipa la Fig.~\ref{fig:erroff}. A 0.40~m/s, Pure Pursuit completa ambas vueltas con \GZPpB{}~cm y 7 salidas parciales, y la imitación sale en las primeras curvas cerradas en ambos sentidos. PPO completa la vuelta CCW con 1.14~cm y sin salidas parciales. En CW sale a \SI{0.4}{m} de completarla, en la contracurva más cerrada ($R=\SI{1.1}{m}$), que toma a la velocidad máxima.
+
+\input{tab_gazebo}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_gazebo_ey.pdf}
+\caption{Error lateral a lo largo de una vuelta en Gazebo con $v_{max}=0.25$~m/s. Las líneas punteadas marcan la salida parcial (una rueda sobre la línea).}
+\label{fig:gazebo}
+\end{figure}

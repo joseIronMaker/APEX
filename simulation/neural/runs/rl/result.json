@@ -1,0 +1,282 @@
+{
+  "eval_narx": {
+    "v0.25_nominal": {
+      "PP (trayectoria verdadera)": {
+        "ey_rms_cm": 2.362184524536133,
+        "ey_max_cm": 6.449398517608643,
+        "epsi_rms_deg": 1.721845546478669,
+        "delta_rate_rms": 0.05234038457274437,
+        "lap_time_s": 254.52188110351562,
+        "partial_exits_per_lap": 0.0,
+        "failures": 0,
+        "laps": 16,
+        "per_cfg_ey_rms_cm": [
+          2.2236106395721436,
+          2.194709062576294,
+          2.600989580154419,
+          2.4069318771362305
+        ]
+      },
+      "PP (trayectoria con ruido)": {
+        "ey_rms_cm": 2.362184762954712,
+        "ey_max_cm": 6.449373722076416,
+        "epsi_rms_deg": 1.7218478943561961,
+        "delta_rate_rms": 0.052340373396873474,
+        "lap_time_s": 254.52188110351562,
+        "partial_exits_per_lap": 0.0,
+        "failures": 0,
+        "laps": 16,
+        "per_cfg_ey_rms_cm": [
+          2.2236099243164062,
+          2.194709062576294,
+          2.600990056991577,
+          2.406933307647705
+        ]
+      },
+      "Imitaci\u00f3n (DAgger)": {
+        "ey_rms_cm": 2.468384027481079,
+        "ey_max_cm": 6.546083927154541,
+        "epsi_rms_deg": 1.7826205697134425,
+        "delta_rate_rms": 0.05069434642791748,
+        "lap_time_s": 255.11875915527344,
+        "partial_exits_per_lap": 0.0,
+        "failures": 0,
+        "laps": 16,
+        "per_cfg_ey_rms_cm": [
+          2.262925624847412,
+          2.282879590988159,
+          2.7202985286712646,
+          2.5766804218292236
+        ]
+      },
+      "PPO": {
+        "ey_rms_cm": 1.1799976825714111,
+        "ey_max_cm": 4.574584007263184,
+        "epsi_rms_deg": 1.1324500601431684,
+        "delta_rate_rms": 0.06153291463851929,
+        "lap_time_s": 213.75625610351562,
+        "partial_exits_per_lap": 0.0,
+        "failures": 0,
+        "laps": 16,
+        "per_cfg_ey_rms_cm": [
+          1.2143222093582153,
+          1.5604666471481323,
+          0.8489198684692383,
+          0.969163715839386
+        ]
+      }
+    },
+    "v0.25_aleatorizado": {
+      "PP (trayectoria verdadera)": {
+        "ey_rms_cm": 3.9060745239257812,
+        "ey_max_cm": 13.704484939575195,
+        "epsi_rms_deg": 4.62137600186962,
+        "delta_rate_rms": 0.0865379348397255,
+        "lap_time_s": 256.4281311035156,
+        "partial_exits_per_lap": 1.1875,
+        "failures": 0,
+        "laps": 16,
+        "per_cfg_ey_rms_cm": [
+          3.7563555240631104,
+          3.8321943283081055,
+          3.708557367324829,
+          4.298879146575928
+        ]
+      },
+      "PP (trayectoria con ruido)": {
+        "ey_rms_cm": 3.9888744354248047,
+        "ey_max_cm": 14.486312866210938,
+        "epsi_rms_deg": 4.617674039339473,
+        "delta_rate_rms": 0.2708064615726471,
+        "lap_time_s": 256.3187561035156,
+        "partial_exits_per_lap": 1.5625,
+        "failures": 0,
+        "laps": 16,
+        "per_cfg_ey_rms_cm": [
+          3.951979875564575,
+          3.9955713748931885,
+          3.8878493309020996,
+          4.116596698760986
+        ]
+      },
+      "Imitaci\u00f3n (DAgger)": {
+        "ey_rms_cm": 3.9826202392578125,
+        "ey_max_cm": 13.579656600952148,
+        "epsi_rms_deg": 4.6250113700553594,
+        "delta_rate_rms": 0.11513005197048187,
+        "lap_time_s": 256.65625,
+        "partial_exits_per_lap": 1.4375,
+        "failures": 0,
+        "laps": 16,
+        "per_cfg_ey_rms_cm": [
+          3.8329336643218994,
+          3.961911678314209,
+          3.737828254699707,
+          4.368703842163086
+        ]
+      },
+      "PPO": {
+        "ey_rms_cm": 1.4672176837921143,
+        "ey_max_cm": 6.100163459777832,
+        "epsi_rms_deg": 2.172767271685212,
+        "delta_rate_rms": 0.31376126408576965,
+        "lap_time_s": 214.24688720703125,
+        "partial_exits_per_lap": 0.0,
+        "failures": 0,
+        "laps": 16,
+        "per_cfg_ey_rms_cm": [
+          1.570849895477295,
+          1.7352749109268188,
+          1.2029625177383423,
+          1.2980923652648926
+        ]
+      }
+    },
+    "v0.40_nominal": {
+      "PP (trayectoria verdadera)": {
+        "ey_rms_cm": 4.349915504455566,
+        "ey_max_cm": 14.15707015991211,
+        "epsi_rms_deg": 4.537797965203936,
+        "delta_rate_rms": 0.08189792931079865,
+        "lap_time_s": 160.45938110351562,
+        "partial_exits_per_lap": 3.625,
+        "failures": 0,
+        "laps": 16,
+        "per_cfg_ey_rms_cm": [
+          4.335546970367432,
+          4.525975704193115,
+          4.258340835571289,
+          4.274594783782959
+        ]
+      },
+      "PP (trayectoria con ruido)": {
+        "ey_rms_cm": 4.349916934967041,
+        "ey_max_cm": 14.15701675415039,
+        "epsi_rms_deg": 4.537799672751229,
+        "delta_rate_rms": 0.08189792186021805,
+        "lap_time_s": 160.45938110351562,
+        "partial_exits_per_lap": 3.625,
+        "failures": 0,
+        "laps": 16,
+        "per_cfg_ey_rms_cm": [
+          4.335548400878906,
+          4.525974750518799,
+          4.258342742919922,
+          4.274598598480225
+        ]
+      },
+      "Imitaci\u00f3n (DAgger)": {
+        "ey_rms_cm": 4.549975395202637,
+        "ey_max_cm": 14.761967658996582,
+        "epsi_rms_deg": 4.717590742273474,
+        "delta_rate_rms": 0.08100658655166626,
+        "lap_time_s": 160.93124389648438,
+        "partial_exits_per_lap": 3.75,
+        "failures": 0,
+        "laps": 16,
+        "per_cfg_ey_rms_cm": [
+          4.476548194885254,
+          4.709658622741699,
+          4.446476936340332,
+          4.562627792358398
+        ]
+      },
+      "PPO": {
+        "ey_rms_cm": 1.3062602281570435,
+        "ey_max_cm": 6.738620758056641,
+        "epsi_rms_deg": 1.0056500528011147,
+        "delta_rate_rms": 0.11194539070129395,
+        "lap_time_s": 134.01251220703125,
+        "partial_exits_per_lap": 0.0,
+        "failures": 0,
+        "laps": 16,
+        "per_cfg_ey_rms_cm": [
+          1.384984016418457,
+          1.4744547605514526,
+          1.2740861177444458,
+          1.0534566640853882
+        ]
+      }
+    },
+    "v0.40_aleatorizado": {
+      "PP (trayectoria verdadera)": {
+        "ey_rms_cm": 6.937963485717773,
+        "ey_max_cm": 26.338237762451172,
+        "epsi_rms_deg": 8.053282243744336,
+        "delta_rate_rms": 0.11774036288261414,
+        "lap_time_s": 162.2937469482422,
+        "partial_exits_per_lap": 12.9375,
+        "failures": 0,
+        "laps": 16,
+        "per_cfg_ey_rms_cm": [
+          7.278683662414551,
+          6.678764343261719,
+          7.007513999938965,
+          6.771334171295166
+        ]
+      },
+      "PP (trayectoria con ruido)": {
+        "ey_rms_cm": 8.026784896850586,
+        "ey_max_cm": 30.411672592163086,
+        "epsi_rms_deg": 7.999458645537342,
+        "delta_rate_rms": 0.4340113401412964,
+        "lap_time_s": 161.0,
+        "partial_exits_per_lap": 10.1875,
+        "failures": 6,
+        "laps": 16,
+        "per_cfg_ey_rms_cm": [
+          7.7989630699157715,
+          7.779423236846924,
+          7.029078006744385,
+          9.325551986694336
+        ]
+      },
+      "Imitaci\u00f3n (DAgger)": {
+        "ey_rms_cm": 7.458592414855957,
+        "ey_max_cm": 30.348209381103516,
+        "epsi_rms_deg": 8.497438346412864,
+        "delta_rate_rms": 0.1707964837551117,
+        "lap_time_s": 162.81668090820312,
+        "partial_exits_per_lap": 15.0,
+        "failures": 1,
+        "laps": 16,
+        "per_cfg_ey_rms_cm": [
+          7.584764003753662,
+          7.424624919891357,
+          7.609163284301758,
+          7.2089762687683105
+        ]
+      },
+      "PPO": {
+        "ey_rms_cm": 2.139286518096924,
+        "ey_max_cm": 14.052099227905273,
+        "epsi_rms_deg": 2.885308827600221,
+        "delta_rate_rms": 0.31586939096450806,
+        "lap_time_s": 134.46875,
+        "partial_exits_per_lap": 0.25,
+        "failures": 0,
+        "laps": 16,
+        "per_cfg_ey_rms_cm": [
+          2.1756772994995117,
+          2.263200044631958,
+          2.1614530086517334,
+          1.9438776969909668
+        ]
+      }
+    }
+  },
+  "train_time_s": 1084.952358007431,
+  "args": {
+    "narx": "/home/josec/APEX/simulation/neural/runs/narx/narx.pt",
+    "out": "/home/josec/APEX/simulation/neural/runs/rl",
+    "envs": 512,
+    "iters": 400,
+    "seed": 0,
+    "obs_noise": [
+      0.0603,
+      0.0442,
+      0.0068
+    ],
+    "err_bank": "/home/josec/APEX/simulation/neural/runs/traj_finetune/err_bank_val.npz"
+  }
+}

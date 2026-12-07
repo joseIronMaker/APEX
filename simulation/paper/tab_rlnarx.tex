@@ -1,0 +1,22 @@
+\begin{table}[t]
+\centering
+\caption{Controladores en el simulador neuronal con aleatorización (16 vueltas por condición: 4 carriles/sentidos $\times$ 4 arranques).}
+\label{tab:rlnarx}
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{llccccc}
+\toprule
+$v_{max}$ & Controlador & $e_y$ RMS & $|e_y|$ máx & Sal./v. & Fallas & Vuelta \\
+(m/s) & & (cm) & (cm) & & & (s) \\
+\midrule
+0.25 & Pure Pursuit, tray.\ verdadera & 3.91 & 13.7 & 1.19 & 0/16 & 256 \\
+ & Pure Pursuit, tray.\ con ruido & 3.99 & 14.5 & 1.56 & 0/16 & 256 \\
+ & Imitación (DAgger) & 3.98 & 13.6 & 1.44 & 0/16 & 257 \\
+ & \textbf{PPO} & 1.47 & 6.1 & 0.00 & 0/16 & 214 \\
+\midrule
+0.40 & Pure Pursuit, tray.\ verdadera & 6.94 & 26.3 & 12.94 & 0/16 & 162 \\
+ & Pure Pursuit, tray.\ con ruido & 8.03 & 30.4 & 10.19 & 6/16 & 161 \\
+ & Imitación (DAgger) & 7.46 & 30.3 & 15.00 & 1/16 & 163 \\
+ & \textbf{PPO} & 2.14 & 14.1 & 0.25 & 0/16 & 134 \\
+\bottomrule
+\end{tabular}
+\end{table}

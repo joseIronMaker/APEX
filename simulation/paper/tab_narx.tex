@@ -1,0 +1,16 @@
+\begin{table}[t]
+\centering
+\caption{Identificación de la dinámica en recorridos no vistos (19525 pasos de 50~ms, simulación libre).}
+\label{tab:narx}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lccccc}
+\toprule
+& \multicolumn{2}{c}{RMSE libre} & \multicolumn{2}{c}{FIT (\%)} & Pos. 5~s \\
+Modelo & $v$ (cm/s) & $\dot\psi$ (rad/s) & $v$ & $\dot\psi$ & (cm) \\
+\midrule
+Cinemático ideal & 2.65 & 0.234 & 76.2 & -8.0 & 24.4 \\
+ARX lineal & 0.39 & 0.114 & 96.5 & 47.3 & 17.8 \\
+\textbf{NARX} & 0.38 & 0.029 & 96.6 & 86.5 & 3.8 \\
+\bottomrule
+\end{tabular}
+\end{table}

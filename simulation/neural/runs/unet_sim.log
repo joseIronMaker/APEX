@@ -1,0 +1,12 @@
+U-Net v4.1 original en simulación: mIoU prueba 0.109
+ep 1  val mIoU 0.719  (80 s)
+ep 2  val mIoU 0.738  (159 s)
+ep 3  val mIoU 0.723  (229 s)
+ep 4  val mIoU 0.758  (292 s)
+ep 5  val mIoU 0.755  (353 s)
+ep 6  val mIoU 0.759  (415 s)
+ep 7  val mIoU 0.756  (471 s)
+ep 8  val mIoU 0.757  (526 s)
+ep 9  val mIoU 0.754  (585 s)
+ep 10  val mIoU 0.755  (643 s)
+U-Net ajustada: mIoU prueba 0.765

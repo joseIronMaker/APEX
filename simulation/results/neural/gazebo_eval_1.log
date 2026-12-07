@@ -1,0 +1,11 @@
+skip master_ccw_v0.25
+skip master_cw_v0.25
+11:17:15 master_ccw_v0.40: vueltas 0 e_y RMS 7.8 cm, máx 30.2, salidas 1/1, 13 s
+11:17:57 master_cw_v0.40: vueltas 0 e_y RMS 6.4 cm, máx 30.4, salidas 1/1, 28 s
+11:25:12 pp_ccw_v0.40: vueltas 1 e_y RMS 5.1 cm, máx 18.1, salidas 4/0, 171 s
+11:27:36 pp_ccw_v0.25: vueltas 1 e_y RMS 2.2 cm, máx 5.5, salidas 0/0, 274 s
+11:27:41 pp_cw_v0.25: vueltas 1 e_y RMS 2.3 cm, máx 6.1, salidas 0/0, 256 s
+11:31:31 master_ideal_ccw_v0.25: vueltas 0 e_y RMS 4.6 cm, máx 30.2, salidas 2/1, 102 s
+11:31:32 pp_cw_v0.40: vueltas 1 e_y RMS 4.2 cm, máx 10.8, salidas 3/0, 160 s
+11:33:59 master_ideal_cw_v0.25: vueltas 1 e_y RMS 6.8 cm, máx 12.0, salidas 7/0, 209 s
+listo

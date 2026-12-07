@@ -1,0 +1,24 @@
+% Diagrama del sistema: percepción → trayectoria → control, y el ciclo de entrenamiento.
+\begin{tikzpicture}[
+  font=\scriptsize, >=latex, node distance=3mm and 4mm,
+  blk/.style={draw, rounded corners=2pt, align=center, minimum height=7mm, inner sep=2pt, fill=#1},
+  blk/.default=white]
+  \node[blk=gray!12] (cam) {Cámara\\HP60C};
+  \node[blk=gray!12, right=of cam] (pre) {Vista de\\pájaro + CLAHE\\$128{\times}128$};
+  \node[blk=blue!10, right=of pre] (cnn) {CNN de\\trayectoria\\(cod. U-Net)};
+  \node[blk=orange!15, right=of cnn] (pol) {Política\\actor-crítico\\(PPO)};
+  \node[blk=gray!12, right=of pol] (act) {Actuadores\\+ vehículo};
+  \draw[->] (cam) -- (pre);
+  \draw[->] (pre) -- (cnn);
+  \draw[->] (cnn) -- node[above]{$\{(x_i,y_i)\}_{i=1}^{10}$} (pol);
+  \draw[->] (pol) -- node[above]{$(\delta, v)$} (act);
+  \draw[->] (act.south) -- ++(0,-3mm) -| node[pos=0.25, below]{$v,\ \dot\psi$ (odometría, IMU)} (pol.south);
+  % entrenamiento
+  \node[blk=green!12, below=10mm of cnn, xshift=6mm] (narx) {Simulador neuronal NARX\\$(v,\dot\psi)_k = f(y_{k-1..k-3},\,u_{k-1..k-8})$\\+ geometría de la pista};
+  \node[blk=gray!8, left=of narx] (gz) {Gazebo + modelo\\de actuadores\\(gemelo digital)};
+  \node[blk=gray!8, right=of narx] (rl) {Imitación (DAgger)\\+ PPO};
+  \draw[->, dashed] (gz) -- node[above]{datos} (narx);
+  \draw[->, dashed] (narx) -- (rl);
+  \draw[->, dashed] (rl.north) -- (pol.south east);
+  \draw[->, dashed] (gz.north) |- node[pos=0.3, left]{imágenes + etiquetas exactas} ([yshift=-1mm]cnn.south west);
+\end{tikzpicture}

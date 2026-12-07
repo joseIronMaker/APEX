@@ -1,0 +1,19 @@
+\begin{table}[t]
+\centering
+\caption{Trayectoria local en el conjunto de prueba (4060 imágenes de recorridos no vistos). Errores en cm.}
+\label{tab:traj}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lcccccc}
+\toprule
+Método & Cob. & ADE & FDE & Recta & Curva & 1 línea \\
+\midrule
+Carril recto (sin red) & 100\,\% & 16.40 & 32.64 & 10.03 & 20.02 & 21.17 \\
+U-Net original + polinomio & 99\,\% & 16.67 & 25.18 & 15.88 & 17.12 & 18.31 \\
+U-Net ajustada + polinomio$^\dagger$ & 99\,\% & 5.18 & 8.60 & 3.27 & 6.26 & 5.14 \\
+CNN desde cero & 100\,\% & 1.73 & 2.72 & 1.51 & 1.86 & 1.94 \\
+CNN, cod.\ congelado & 100\,\% & 2.57 & 4.21 & 2.19 & 2.79 & 2.94 \\
+\textbf{CNN, cod.\ ajustado} & 100\,\% & 1.92 & 3.09 & 1.64 & 2.08 & 2.16 \\
+\bottomrule
+\end{tabular}
+\\[2pt]\parbox{\columnwidth}{\scriptsize Cob.: fracción de imágenes con estimación. $^\dagger$Método actual del robot con la U-Net reentrenada con las mismas imágenes simuladas. Recta/curva: $|\kappa|<0.2$ / $\ge0.2$~m$^{-1}$. 1 línea: solo una línea del carril visible (66\,\% de la prueba).}
+\end{table}

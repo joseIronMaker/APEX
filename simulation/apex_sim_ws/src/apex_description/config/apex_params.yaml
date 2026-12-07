@@ -1,0 +1,78 @@
+# =============================================================================
+# APEX — Yahboom ROSMASTER-A1 (Ackermann) + carcasa Iron Makers, TMR 2026
+# Única fuente de dimensiones: la leen el script de FreeCAD (modelo 3D),
+# el exportador FreeCAD->URDF y el xacro de Gazebo (plugin Ackermann, sensores).
+#
+# Unidades SI (m, kg, rad). Marco base_link: eje trasero, x adelante, y izquierda,
+# z arriba, origen a la altura del eje (base_footprint = proyección en el piso).
+#
+# Origen de cada dato:
+#   [Y] Yahboom (ficha comercial ROSMASTER-A1: chasis 277.8 x 201.4 x 182.2 mm)
+#   [R] README del repo APEX (robot 30 x 21 cm con carcasa)
+#   [F] medido en fotos cenitales del robot sobre la pista (escala: carril 40 cm)
+#   [B] deducido de la calibración bird-eye del nodo de carril
+#       (persp_* y lane_width_px = 235 px <-> 40 cm)
+#   [D] hoja de datos del sensor
+#   [E] estimado — VERIFICAR con flexómetro/báscula y actualizar aquí
+# =============================================================================
+
+chassis:
+  wheelbase: 0.200            # [F] distancia entre ejes
+  track: 0.177                # [F] distancia entre centros de rueda (izq-der)
+  kingpin_width: 0.150        # [E] distancia entre pivotes de dirección
+  wheel_radius: 0.0325        # [F] rueda de ~65 mm
+  wheel_width: 0.027          # [F]
+  ground_clearance: 0.028     # [E] piso -> placa inferior
+  plate_length: 0.262         # [Y] placa de chasis (x)
+  plate_width: 0.120          # [E]
+  plate_x_min: -0.045         # [E] extremo trasero de la placa respecto al eje trasero
+  deck_height: 0.045          # [E] placa superior sobre el eje
+  max_steer: 0.55             # [E] ángulo máximo de las ruedas delanteras (~31.5°)
+  max_speed: 1.0              # [E] m/s
+  max_accel: 2.0              # [E] m/s^2
+
+shell:                        # carcasa metálica Iron Makers (plateada)
+  length: 0.250               # [R]
+  width: 0.160                # [F]
+  z_min: 0.050                # [E] sobre el eje trasero
+  z_max: 0.130                # [E]
+  x_min: -0.040               # [E]
+  front_chamfer: 0.035        # [F] frente inclinado
+
+mass:                         # [E] total ~2.45 kg (pesar el robot y ajustar)
+  chassis: 0.70
+  shell: 0.30
+  battery: 0.45
+  jetson: 0.28
+  drivetrain: 0.18
+  wheel: 0.06
+  knuckle: 0.02
+  lidar: 0.11
+  camera: 0.08
+
+camera:                       # Nuwa/Angstrong HP60C (RGB)
+  x: 0.150                    # [E] posición sobre el toldo, respecto al eje trasero
+  y: 0.000
+  height_above_ground: 0.1925 # [B] altura del centro óptico sobre el piso
+  pitch: 0.020                # [B] inclinación hacia abajo (~1.1°)
+  hfov: 1.135                 # [D] 65° (modo 640x480; 80.9° en 16:9)
+  width: 640                  # [D]
+  height: 480
+  fps: 15.0                   # [R] 10-15 fps en el robot real
+  noise_stddev: 0.007         # [E]
+  topic: /ascamera_hp60c/camera_publisher/rgb0/image
+
+lidar:                        # Slamtec C1
+  x: 0.205                    # [E] al frente, bajo la carcasa
+  z: 0.038                    # [E] sobre el eje trasero (plano de escaneo arriba de las ruedas)
+  samples: 500               # [D] 5 kHz @ 10 Hz
+  rate: 10.0
+  range_min: 0.05
+  range_max: 12.0
+  diameter: 0.0556            # [D] 55.6 x 55.6 x 41.3 mm
+  body_height: 0.0413
+
+imu:                          # IMU de la placa de expansión Yahboom
+  x: 0.080
+  z: 0.020
+  rate: 100.0

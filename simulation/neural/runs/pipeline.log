@@ -1,0 +1,11 @@
+11:16:37 CNN desde cero
+11:26:52 U-Net ajustada a simulación
+11:30:40 NARX listo (código 0)
+11:33:59 gazebo fase 1 lista
+11:38:06 evaluación de trayectoria
+11:38:32 esperando NARX
+11:38:32 RL (banco de errores + DAgger + PPO + evaluación)
+11:56:45 RL listo (código 0)
+11:56:45 gazebo fase 2
+Terminated
+12:05:54 todo listo

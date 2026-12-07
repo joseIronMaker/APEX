@@ -1,0 +1,158 @@
+\documentclass[conference,a4paper]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{times}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,calc}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{balance}
+
+% Textos del formato en español (IEEEtran no trae babel-spanish en esta instalación)
+\renewcommand{\abstractname}{Resumen}
+\renewcommand{\IEEEkeywordsname}{Palabras clave}
+\renewcommand{\figurename}{Fig.}
+\renewcommand{\tablename}{TABLA}
+\renewcommand{\refname}{Referencias}
+\newcommand{\SI}[2]{\ensuremath{#1\,\mathrm{#2}}}   % siunitx no está instalado
+
+\input{results_macros}
+
+\begin{document}
+
+\title{Control neuronal basado en visión con un simulador identificado mediante una red NARX y aprendizaje por refuerzo para un vehículo autónomo a escala 1:10: resultados preliminares en simulación}
+
+\author{\IEEEauthorblockN{Jose Angel Balbuena Palma}
+\IEEEauthorblockA{\textit{Maestría en Inteligencia Artificial}\\
+\textit{Instituto Tecnológico Superior de Atlixco}\\
+Atlixco, Puebla, México\\
+Director de tesis: Mtro. Raul Eusebio Grande\\
+Codirectora de tesis: Dra. Mariana N. Ibarra Bonilla}}
+
+\maketitle
+
+\begin{abstract}
+El vehículo autónomo a escala APEX sigue el carril con una U-Net de segmentación, un ajuste polinomial y una ley proporcional calibrada a mano. Este trabajo sustituye la generación de trayectoria y el control por redes neuronales y los evalúa en un gemelo digital de la pista del TMR 2026 construido en Gazebo, con un modelo de actuadores que incluye el retardo medido en el robot. Una CNN que reutiliza el codificador de la U-Net estima diez puntos de la trayectoria local con su incertidumbre y reduce el error medio de \ADEpoly{} a \ADEcnn{}~cm frente al método actual reentrenado con los mismos datos. Una red NARX identifica la dinámica de velocidad y guiñada (FIT de \FITnarxR\,\% en guiñada, contra \FITarxR\,\% de un ARX lineal) y sirve como simulador neuronal, en el que el error real de la CNN se reproduce de un banco condicionado al estado. En él, una política actor-crítico inicializada por imitación y entrenada con PPO acumuló \RLsimHours{}~h de manejo en \RLppoMin{}~min. Sin ajuste adicional, en Gazebo completa la vuelta con \GZPpoA{}~cm de error lateral RMS a 0.25~m/s, mientras que el controlador actual no completa ninguna vuelta con el modelo de actuadores. El análisis muestra que la CNN recentra su estimación cuando el vehículo se aleja más de \SI{10}{cm} del centro, lo que acopla percepción y control. Se propone una ruta para fusionar datos reales del robot en cada componente.
+\end{abstract}
+
+\begin{IEEEkeywords}
+control neuronal, redes NARX, aprendizaje por refuerzo, PPO, U-Net, seguimiento de carril, gemelo digital, vehículo autónomo a escala.
+\end{IEEEkeywords}
+
+%======================================================================
+\section{Introducción}
+%======================================================================
+Los vehículos autónomos a escala 1:10 son una plataforma accesible para estudiar percepción y control antes de llevarlos a vehículos de tamaño real. En la categoría AutoModelCar del Torneo Mexicano de Robótica (TMR), el vehículo debe seguir una pista de carriles de \SI{40}{cm} delimitados con cinta blanca, en ambos sentidos de circulación, y se penaliza cada vez que una rueda pisa o cruza las líneas~\cite{femex2025rulebook}.
+
+El vehículo de esta tesis, APEX, es un Yahboom ROSMASTER-A1 de dirección Ackermann con una computadora Jetson Orin Nano~\cite{yahboom2024a1}. Su percepción ya usa una red U-Net~\cite{ronneberger2015unet} que segmenta las líneas del carril en vista de pájaro (mIoU de 0.856 con imágenes reales, 0.6~ms con TensorRT). La \emph{trayectoria} y el \emph{control}, en cambio, siguen siendo artesanales. La máscara se reduce a centroides por fila y a un polinomio de grado 2 por línea, y la dirección sale de una ley proporcional
+\begin{equation}
+\delta = k_e\,e_y + k_\psi\,e_\psi + k_\kappa\,\kappa + b,
+\label{eq:plaw}
+\end{equation}
+cuyas ganancias y sesgos se calibran a mano y de forma distinta para cada sentido de circulación. Esta ley no modela la dinámica no lineal del chasis: retardo de percepción y actuación de 67–100~ms, asimetría del servo y cambio de la respuesta con la velocidad. Además, hay que recalibrarla en cada pista o velocidad nueva.
+
+Las redes neuronales ofrecen tres herramientas para este problema. Una red convolucional puede inferir la trayectoria directamente de la imagen, desde ALVINN~\cite{pomerleau1989alvinn} hasta PilotNet~\cite{bojarski2016end} y el aprendizaje por imitación condicional~\cite{codevilla2018conditional}. Una red NARX puede identificar una planta de modelo incierto a partir de datos de entrada y salida~\cite{narendra1990identification,chen1990nonlinear}. El aprendizaje por refuerzo puede producir un controlador que optimice el desempeño en lugar de copiar a un experto~\cite{schulman2017ppo,haarnoja2018sac}. Entrenar por refuerzo directamente en el robot es costoso y riesgoso~\cite{kendall2019learning}. Por eso es común entrenar en un simulador, ya sea un motor físico o un modelo aprendido de los actuadores~\cite{hwangbo2019learning}, y luego transferir la política, como en DeepRacer~\cite{balaji2020deepracer}, Duckietown~\cite{paull2017duckietown} o el control de drones de carreras~\cite{kaufmann2023champion}.
+
+Este trabajo es el avance del curso de Control Neuronal dentro de la tesis. Su alcance se acotó a lo que puede desarrollarse y verificarse en dos semanas \emph{sin acceso al robot físico}: todo el sistema se entrena y evalúa en un gemelo digital del vehículo y de la pista real del TMR 2026. Las contribuciones son:
+\begin{enumerate}
+\item Un gemelo digital reproducible: el modelo paramétrico de APEX en FreeCAD se convierte a URDF y se lleva a Gazebo Harmonic~\cite{koenig2004gazebo} con ROS~2~\cite{macenski2022ros2}. La pista del TMR 2026 se reconstruyó con geometría analítica, lo que da la verdad de terreno de cada experimento, y se agregó un modelo de actuadores con el retardo medido en el robot.
+\item Una CNN generadora de trayectoria que reutiliza el codificador de la U-Net del robot (transferencia de aprendizaje) y estima diez puntos de la trayectoria local junto con su incertidumbre.
+\item Un simulador neuronal NARX de la dinámica longitudinal y de guiñada, comparado con un modelo cinemático ideal y con un modelo ARX lineal.
+\item Un controlador actor-crítico inicializado por imitación (DAgger~\cite{ross2011dagger}) y entrenado con PPO en el simulador NARX. Se evalúa en lazo cerrado en Gazebo contra el controlador actual del robot y contra Pure Pursuit~\cite{coulter1992purepursuit}.
+\end{enumerate}
+
+%======================================================================
+\section{Plataforma y gemelo digital}
+%======================================================================
+\subsection{Modelo del vehículo}
+El modelo de APEX se construyó por código en FreeCAD 26 a partir de las especificaciones de Yahboom y de mediciones en fotografías. La distancia entre ejes es de \SI{0.20}{m}, la vía de \SI{0.177}{m}, las ruedas tienen radio de \SI{32.5}{mm}, el ángulo máximo de dirección es de \SI{0.55}{rad} y la masa total es de \SI{2.4}{kg}. Cada eslabón es una pieza con propiedades de junta (tipo, padre, eje y límites). Un convertidor propio exporta las mallas por color y escribe el URDF; la masa, el centro de masa y el tensor de inercia de cada eslabón se calculan a partir de los sólidos. Todas las dimensiones vienen de un solo archivo de parámetros, en el que cada valor indica su origen (especificación, medición o estimación).
+
+En Gazebo, el vehículo usa el plugin \texttt{AckermannSteering}, que interpreta \texttt{angular.z} de \texttt{/cmd\_vel} como velocidad de guiñada, igual que el controlador de bajo nivel del robot. Se simulan la cámara RGB HP60C (640$\times$480, \SI{15}{Hz}, FOV horizontal de 65°), el LiDAR C1 y la IMU, con los mismos tópicos ROS~2 que en el robot. Así, los paquetes reales de detección de carril y de control se ejecutan sin modificaciones.
+
+La pose de la cámara (altura del centro óptico de \SI{0.19}{m} e inclinación de 1.1°) se dedujo de la calibración de vista de pájaro del robot. El trapecio de la homografía fija y el ancho del carril de 235~px equivalen a \SI{40}{cm}. Con esa pose, la vista de pájaro de la cámara simulada mide un carril de 236.3~px con líneas paralelas. La ventana visible en el piso abarca de \SI{0.57}{m} a \SI{0.77}{m} por delante del eje trasero, con \SI{0.54}{m} de ancho.
+
+\subsection{Pista TMR 2026}
+La pista se reconstruyó a partir del esquema oficial como un circuito cerrado de once arcos circulares unidos por tangentes comunes, con continuidad G$^1$ y curvatura analítica. Mide $12\times8$~m, tiene carriles de \SI{40}{cm} y líneas de \SI{5}{cm}, y la línea central tiene una longitud de \SI{53.6}{m}. Incluye un cruce en el que las líneas se interrumpen. La misma geometría genera la textura de la carpeta y la verdad de terreno: el centro de cada carril en ambos sentidos de circulación, con su curvatura.
+
+\subsection{Modelo de actuadores}
+El plugin de Gazebo sigue el comando casi idealmente, mientras que el robot real no. Por eso se intercaló un modelo de actuadores entre el controlador y el simulador. Introduce un retardo total del lazo de \SI{80}{ms}, dentro del intervalo de 67–100~ms medido en el robot. A partir de $\delta^\ast = \arctan(L\,\omega/v)$ con $L=\SI{0.20}{m}$, el servo agrega asimetría ($\pm8\,\%$), sesgo ($\SI{0.02}{rad}$), límite de velocidad (\SI{5}{rad/s}) y una constante de tiempo de \SI{60}{ms}; el motor es de primer orden ($\tau_v=\SI{0.15}{s}$). El retardo es el único de estos valores que se midió; los demás son nominales y quedan por identificar con datos reales. \emph{Todos} los controladores se evaluaron sobre esta misma planta.
+
+\subsection{Métricas}
+El error lateral $e_y$ es la distancia con signo del eje trasero al centro de su carril (positivo a la izquierda) y $e_\psi$ es el error de orientación; ambos se calculan contra la geometría exacta a \SI{50}{Hz}. Con el ancho del robot ($W=\SI{0.204}{m}$), una \emph{salida parcial} (una rueda sobre la línea) ocurre si $|e_y|>\SI{0.098}{m}$ y una \emph{salida total} si $|e_y|>\SI{0.302}{m}$; ambas se cuentan con histéresis. Se reportan además el error de orientación RMS, la suavidad de la dirección (RMS de $\dot\delta$) y el tiempo de vuelta.
+
+%======================================================================
+\section{Metodología}
+%======================================================================
+\begin{figure*}[t]
+\centering
+\resizebox{0.92\textwidth}{!}{\input{fig_pipeline}}
+\caption{Arquitectura propuesta. Arriba: lazo de control en ejecución. Abajo (líneas punteadas): entrenamiento. El gemelo digital provee imágenes con etiquetas exactas para la CNN y datos de entrada y salida para identificar el simulador NARX, en el que se entrena la política.}
+\label{fig:pipeline}
+\end{figure*}
+
+La Fig.~\ref{fig:pipeline} resume el sistema. Una CNN transforma la imagen en una trayectoria local, y una política neuronal la convierte en comandos de dirección y velocidad. Como la política recibe la trayectoria y no la imagen, el simulador en el que se entrena no necesita generar imágenes: basta con modelar la dinámica del vehículo y la geometría de la pista.
+
+\subsection{Datos}
+Se grabaron \NrunsTrain{} recorridos de entrenamiento de \SI{450}{s} y \NrunsTest{} de prueba de \SI{200}{s} (tiempo simulado), repartidos entre los dos sentidos de circulación y los dos carriles. Los de prueba usan otras semillas y otros puntos de arranque. En todos maneja un conductor experto con información privilegiada (la pose real), en la línea de~\cite{chen2019cheating}: un Pure Pursuit sobre el centro del carril con tres fuentes de variación. La primera es un desplazamiento lateral objetivo que sigue un proceso de Ornstein–Uhlenbeck ($\sigma=\SI{4}{cm}$, $\tau=\SI{3}{s}$). La segunda son pulsos de guiñada aleatorios, que producen errores de orientación de hasta 20°. La tercera es una velocidad aleatoria por tramos entre 0.15 y \SI{0.45}{m/s}. Así se cubren estados que un conductor perfecto no visitaría. Además se grabaron dos recorridos de excitación de \SI{600}{s} con escalones y barridos senoidales de $v$ y $\delta$ para la identificación. Se registran las imágenes de la cámara (\SI{15}{Hz} nominales, $\approx$\SI{11}{Hz} efectivos por la carga de \emph{render} con tres simulaciones en paralelo) y, a \SI{50}{Hz}, la pose real, la odometría de ruedas, el giroscopio y los comandos antes y después del modelo de actuadores.
+
+\subsection{CNN generadora de trayectoria}
+\textbf{Entrada y etiqueta.} La imagen recibe exactamente el preprocesamiento del robot: redimensionado a 320$\times$240, homografía a vista de pájaro, canal L de HLS, CLAHE~\cite{zuiderveld1994clahe} y reducción a 128$\times$128. La etiqueta son $N=10$ puntos del centro del carril propio, a distancias de arco $s_i=0.2,0.3,\dots,\SI{1.1}{m}$ por delante de la proyección del eje trasero, expresados en el marco del vehículo. Se obtienen de la pose real interpolada al instante de la imagen y de la geometría de la pista, de modo que no requieren etiquetado manual. Los puntos más cercanos y los más lejanos quedan fuera de la ventana visible, así que la red debe inferirlos de las líneas que sí ve.
+
+\textbf{Arquitectura.} Se reutilizan el codificador y el cuello de botella de la U-Net~v4.1 del robot: cinco bloques convolucionales con CoordConv~\cite{liu2018coordconv} en la entrada, 1.18~M parámetros y salida de 256$\times$8$\times$8. Sobre ellos va una cabeza de regresión: convolución $1\times1$ a 64 canales, capa densa de 256 y salida de $3N$ valores. La salida da los puntos como residuo sobre el carril recto, $\hat{p}_i=(s_i,0)+\Delta_i$, y un $\log\sigma_i$ por punto como confianza. En total son \ParamsCNN{} parámetros.
+
+\textbf{Entrenamiento.} La pérdida es Smooth-L1 sobre los puntos más una NLL gaussiana heteroscedástica~\cite{kendall2017uncertainties} para $\sigma_i$, con el error separado del gradiente para que la confianza no altere los puntos. Se usa AdamW con una política de tasa de aprendizaje de un ciclo durante 30 épocas, lotes de 128 y una tasa del codificador igual a 0.3 veces la de la cabeza~\cite{kingma2015adam,paszke2019pytorch}. La aumentación incluye espejo horizontal ($y\to-y$, válido porque la cámara está centrada), brillo, contraste, gamma, ruido, desenfoque y oclusiones. La validación es el último 12\,\% de cada recorrido de entrenamiento, que forma bloques contiguos y así evita la fuga de cuadros casi idénticos; con ella se elige la época. Se comparan tres variantes: codificador ajustado (la propuesta), codificador congelado y la misma red entrenada desde cero.
+
+\textbf{Referencias.} (a)~El carril recto, sin red. (b)~El método actual del robot: U-Net, centroides por fila, polinomio de grado 2 por línea y centro como promedio de ambas líneas, o una línea desplazada medio carril; la curva resultante se proyecta al piso y se muestrea en los mismos $s_i$. Este método se evaluó con la U-Net~v4.1 original y con la misma U-Net ajustada a las imágenes simuladas. Las máscaras de ese ajuste también salen de la geometría, y así la comparación usa los mismos datos. Las métricas son ADE (error medio de los diez puntos) y FDE (error del punto a \SI{1.1}{m}).
+
+\subsection{Simulador neuronal NARX}
+La planta (Gazebo más actuadores) se muestrea a $\Delta t=\SI{50}{ms}$. Las entradas son $u_k=(v^{cmd}_k,\delta^{cmd}_k)$ y las salidas $y_k=(v_k,\dot\psi_k)$, medidas con la odometría de ruedas y el giroscopio. La red NARX es un perceptrón multicapa ($22\to64\to64\to2$, $\tanh$) que predice el incremento
+\begin{equation}
+y_k = y_{k-1} + f_\theta\big(y_{k-1},\dots,y_{k-3},\,u_{k-1},\dots,u_{k-8}\big),
+\label{eq:narx}
+\end{equation}
+con ocho retardos de entrada, que cubren \SI{0.4}{s} e incluyen el retardo del lazo. Se entrena en dos etapas: primero a un paso (\emph{teacher forcing}) y después en simulación libre sobre ventanas de \SI{3}{s}, retropropagando a través del tiempo, para que sea estable al simular. Se compara con el modelo cinemático ideal ($v=v^{cmd}$, $\dot\psi=v\tan\delta^{cmd}/L$) y con un ARX lineal con los mismos regresores, ajustado por mínimos cuadrados~\cite{ljung1999system}. La evaluación usa recorridos no vistos: RMSE a un paso y en simulación libre de toda la secuencia, ajuste $\mathrm{FIT}=100\,(1-\lVert y-\hat y\rVert/\lVert y-\bar y\rVert)$ y error de posición tras integrar \SI{5}{s} con el modelo cinemático.
+
+El simulador neuronal integra la pose con $(v,\dot\psi)$ de la NARX y obtiene $e_y$, $e_\psi$ y la trayectoria local de la geometría de la pista. Corre en GPU con 512 entornos en paralelo. Siguiendo la propuesta, se aleatorizan por episodio un retardo adicional de 0–2 pasos, el sesgo del servo ($\pm\SI{0.03}{rad}$) y el ruido de dinámica~\cite{tobin2017domain}.
+
+\textbf{Ruido de percepción por reproducción de errores.} La política no recibe la trayectoria exacta, sino la que entregaría la CNN. El error de la CNN no es gaussiano: casi nulo cuando el vehículo va centrado, pero cuando se aleja del centro solo ve una línea y no puede saber cuál es, de modo que \emph{recentra} su estimación (Sec.~\ref{sec:res-traj}). Por eso, en lugar de un modelo paramétrico, se reproduce un banco con los errores reales de la CNN, pred$-$verdad para los diez puntos, medidos en la validación (cuadros contiguos en el tiempo). Cada entorno sigue un segmento del banco, interpolado al paso de \SI{50}{ms}, lo que conserva la correlación temporal. Cuando el $|e_y|$ del cuadro reproducido difiere en más de \SI{3}{cm} del $|e_y|$ del entorno, salta a otro cuadro con $|e_y|$ parecido. El error se refleja ($y\to-y$) para que coincida el signo de $e_y$ y se escala por episodio en $[0.8,1.2]$. Así el simulador neuronal reproduce las colas pesadas y la dependencia del estado del error de percepción, sin generar imágenes. El conjunto de prueba no se usa en el banco.
+
+\subsection{Controlador por aprendizaje por refuerzo}
+La observación tiene 25 valores: los diez puntos de la trayectoria, $v$, $\dot\psi$, la acción anterior y la velocidad máxima pedida $v_{max}\in\{0.25,0.40\}$~m/s. La acción $a\in[-1,1]^2$ fija $\delta=0.5\,a_1$~rad y $v=0.1+\tfrac{a_2+1}{2}(v_{max}-0.1)$. La recompensa por paso es
+\begin{equation}
+r = \frac{\Delta s}{0.0125} - 2\Big(\frac{e_y}{0.1}\Big)^2 - 0.3\Big(\frac{e_\psi}{0.2}\Big)^2 - 0.1\Big(\frac{\Delta\delta}{0.1}\Big)^2 - \mathbb{1}_{|e_y|>0.098},
+\label{eq:reward}
+\end{equation}
+donde $\Delta s$ es el avance sobre el carril. Con una salida total o $|e_\psi|>60^\circ$ se suman $-50$ y termina el episodio, que dura como máximo \SI{40}{s}. El actor y el crítico son perceptrones $25\to128\to128$ ($\tanh$). La política se inicializa por imitación: cinco rondas de DAgger~\cite{ross2011dagger} con un Pure Pursuit experto que ve la trayectoria verdadera, mientras la política ve la observación con ruido. Después se entrena con PPO~\cite{schulman2017ppo} y GAE~\cite{schulman2016gae} ($\gamma=0.99$, $\lambda=0.95$, recorte de 0.2, 512 entornos, 64 pasos por iteración, 400 iteraciones), con 20 iteraciones iniciales en las que solo se ajusta el crítico para no degradar la política imitada.
+
+\subsection{Protocolo en lazo cerrado}
+Cada controlador da una vuelta completa en Gazebo por el carril derecho, en ambos sentidos y con $v_{max}=0.25$ y $0.40$~m/s, sobre la planta con actuadores. Se comparan cuatro controladores. El primero es el actual del robot: el detector clásico con la ley~\eqref{eq:plaw} y las ganancias de competencia, sin las compensaciones mecánicas propias del robot físico. Los otros tres usan la trayectoria de la CNN: con Pure Pursuit, con la política por imitación y con la política PPO. Como cota de referencia se probó también la política PPO con la trayectoria verdadera. Los controladores basados en la CNN corren a \SI{20}{Hz} sobre la última trayectoria estimada, que entre imágenes se lleva al marco actual del vehículo integrando la odometría y el giroscopio (compensación de movimiento), igual que en el simulador neuronal, donde la trayectoria siempre corresponde a la pose actual. La simulación de Gazebo es un sistema distinto del simulador NARX en el que se entrenó la política, de modo que esta prueba mide también la brecha entre ambos simuladores.
+
+%======================================================================
+\section{Resultados}
+%======================================================================
+\input{results_section}
+
+%======================================================================
+\section{Discusión}
+%======================================================================
+\input{discussion_section}
+
+%======================================================================
+\section{Conclusiones}
+%======================================================================
+\input{conclusions_section}
+
+\section*{Disponibilidad del código y uso de IA}
+El gemelo digital, los datos sintéticos y el código de entrenamiento y evaluación están en el repositorio del proyecto (\texttt{simulation/}) y se reproducen con un solo guion. Se utilizó Claude (Anthropic) como apoyo para programar la simulación y los experimentos y para redactar este documento; el enfoque, los métodos y su justificación fueron definidos y revisados por el estudiante.
+
+\balance
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

@@ -1,0 +1,147 @@
+<?xml version="1.0"?>
+<!--
+  Sensores y plugins de Gazebo Harmonic (gz-sim 8) para APEX.
+  Los tópicos replican los del robot real para que los nodos de percepción y
+  control corran sin cambios:
+    cámara HP60C  -> /ascamera_hp60c/camera_publisher/rgb0/image  (+ camera_info)
+    LiDAR C1      -> /scan
+    IMU           -> /imu/data_raw
+    mando         <- /cmd_vel  (linear.x [m/s], angular.z = velocidad de guiñada [rad/s],
+                                igual que Ackman_driver_A1 de Yahboom)
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+<xacro:macro name="apex_gazebo" params="P">
+  <xacro:property name="ch" value="${P['chassis']}"/>
+  <xacro:property name="cam" value="${P['camera']}"/>
+  <xacro:property name="lid" value="${P['lidar']}"/>
+  <xacro:property name="imu" value="${P['imu']}"/>
+
+  <!-- Contacto llanta-carpeta -->
+  <xacro:macro name="tire_contact" params="link">
+    <gazebo reference="${link}">
+      <mu1>1.0</mu1>
+      <mu2>1.0</mu2>
+      <kp>1e6</kp>
+      <kd>100</kd>
+      <minDepth>0.0005</minDepth>
+    </gazebo>
+  </xacro:macro>
+  <xacro:tire_contact link="rear_left_wheel"/>
+  <xacro:tire_contact link="rear_right_wheel"/>
+  <xacro:tire_contact link="front_left_wheel"/>
+  <xacro:tire_contact link="front_right_wheel"/>
+
+  <gazebo>
+    <!-- Dirección Ackermann: tracción trasera, dirección delantera -->
+    <plugin filename="gz-sim-ackermann-steering-system"
+            name="gz::sim::systems::AckermannSteering">
+      <left_joint>rear_left_wheel_joint</left_joint>
+      <right_joint>rear_right_wheel_joint</right_joint>
+      <left_steering_joint>front_left_steer_joint</left_steering_joint>
+      <right_steering_joint>front_right_steer_joint</right_steering_joint>
+      <kingpin_width>${ch['kingpin_width']}</kingpin_width>
+      <steering_limit>${ch['max_steer']}</steering_limit>
+      <wheel_base>${ch['wheelbase']}</wheel_base>
+      <wheel_separation>${ch['track']}</wheel_separation>
+      <wheel_radius>${ch['wheel_radius']}</wheel_radius>
+      <min_velocity>${-ch['max_speed']}</min_velocity>
+      <max_velocity>${ch['max_speed']}</max_velocity>
+      <min_acceleration>${-ch['max_accel']}</min_acceleration>
+      <max_acceleration>${ch['max_accel']}</max_acceleration>
+      <topic>/model/apex/cmd_vel</topic>
+      <odom_topic>/model/apex/odometry</odom_topic>
+      <tf_topic>/model/apex/tf</tf_topic>
+      <frame_id>odom</frame_id>
+      <child_frame_id>base_footprint</child_frame_id>
+      <odom_publish_frequency>30</odom_publish_frequency>
+    </plugin>
+
+    <plugin filename="gz-sim-joint-state-publisher-system"
+            name="gz::sim::systems::JointStatePublisher">
+      <topic>/model/apex/joint_states</topic>
+    </plugin>
+
+    <!-- Pose real (ground truth) para las métricas de error lateral -->
+    <plugin filename="gz-sim-odometry-publisher-system"
+            name="gz::sim::systems::OdometryPublisher">
+      <odom_frame>world</odom_frame>
+      <robot_base_frame>base_footprint</robot_base_frame>
+      <odom_topic>/model/apex/ground_truth</odom_topic>
+      <tf_topic>/model/apex/ground_truth_tf</tf_topic>
+      <odom_publish_frequency>50</odom_publish_frequency>
+      <dimensions>3</dimensions>
+    </plugin>
+  </gazebo>
+
+  <!-- Cámara RGB HP60C -->
+  <gazebo reference="camera_link">
+    <sensor name="hp60c_rgb" type="camera">
+      <always_on>true</always_on>
+      <visualize>false</visualize>
+      <update_rate>${cam['fps']}</update_rate>
+      <topic>${cam['topic']}</topic>
+      <gz_frame_id>camera_optical_frame</gz_frame_id>
+      <camera>
+        <camera_info_topic>/ascamera_hp60c/camera_publisher/rgb0/camera_info</camera_info_topic>
+        <horizontal_fov>${cam['hfov']}</horizontal_fov>
+        <image>
+          <width>${cam['width']}</width>
+          <height>${cam['height']}</height>
+          <format>R8G8B8</format>
+        </image>
+        <clip><near>0.02</near><far>40</far></clip>
+        <noise><type>gaussian</type><mean>0.0</mean><stddev>${cam['noise_stddev']}</stddev></noise>
+      </camera>
+    </sensor>
+  </gazebo>
+
+  <!-- LiDAR Slamtec C1 -->
+  <gazebo reference="laser">
+    <sensor name="c1_lidar" type="gpu_lidar">
+      <always_on>true</always_on>
+      <visualize>false</visualize>
+      <update_rate>${lid['rate']}</update_rate>
+      <topic>/scan</topic>
+      <gz_frame_id>laser</gz_frame_id>
+      <lidar>
+        <scan>
+          <horizontal>
+            <samples>${lid['samples']}</samples>
+            <resolution>1</resolution>
+            <min_angle>${-pi}</min_angle>
+            <max_angle>${pi}</max_angle>
+          </horizontal>
+        </scan>
+        <range>
+          <min>${lid['range_min']}</min>
+          <max>${lid['range_max']}</max>
+          <resolution>0.01</resolution>
+        </range>
+        <noise><type>gaussian</type><mean>0.0</mean><stddev>0.01</stddev></noise>
+      </lidar>
+    </sensor>
+  </gazebo>
+
+  <!-- IMU de la placa de expansión -->
+  <gazebo reference="imu_link">
+    <sensor name="imu" type="imu">
+      <always_on>true</always_on>
+      <update_rate>${imu['rate']}</update_rate>
+      <topic>/imu/data_raw</topic>
+      <gz_frame_id>imu_link</gz_frame_id>
+      <imu>
+        <angular_velocity>
+          <x><noise type="gaussian"><mean>0</mean><stddev>0.002</stddev></noise></x>
+          <y><noise type="gaussian"><mean>0</mean><stddev>0.002</stddev></noise></y>
+          <z><noise type="gaussian"><mean>0</mean><stddev>0.002</stddev></noise></z>
+        </angular_velocity>
+        <linear_acceleration>
+          <x><noise type="gaussian"><mean>0</mean><stddev>0.02</stddev></noise></x>
+          <y><noise type="gaussian"><mean>0</mean><stddev>0.02</stddev></noise></y>
+          <z><noise type="gaussian"><mean>0</mean><stddev>0.02</stddev></noise></z>
+        </linear_acceleration>
+      </imu>
+    </sensor>
+  </gazebo>
+</xacro:macro>
+</robot>
