@@ -7,6 +7,7 @@
 -->
 <robot name="apex" xmlns:xacro="http://www.ros.org/wiki/xacro">
   <xacro:arg name="sim" default="true"/>
+  <xacro:arg name="chase_cam" default="false"/>  <!-- cámara de seguimiento, solo para videos -->
   <xacro:property name="P"
     value="${xacro.load_yaml('$(find apex_description)/config/apex_params.yaml')}"/>
 

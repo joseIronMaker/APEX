@@ -35,7 +35,7 @@ def setup(context):
     a = {k: LaunchConfiguration(k).perform(context) for k in (
         'controller', 'traj_source', 'direction', 'lane', 'start_s', 'v_max', 'laps',
         'output_dir', 'label', 'gui', 'actuator', 'cnn_weights', 'policy_dir', 'python',
-        'latency', 'delta_bias', 'stop_on_exit')}
+        'latency', 'delta_bias', 'stop_on_exit', 'chase_cam')}
     ctrl = a['controller']
     use_act = a['actuator'].lower() == 'true'
     cmd_topic = '/cmd_vel_ctrl' if use_act else '/cmd_vel'
@@ -43,7 +43,7 @@ def setup(context):
     acts = [IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(gz_share, 'launch', 'sim.launch.py')),
         launch_arguments={'gui': a['gui'], 'direction': a['direction'], 'lane': a['lane'],
-                          'start_s': a['start_s']}.items())]
+                          'start_s': a['start_s'], 'chase_cam': a['chase_cam']}.items())]
     ros = ['--ros-args', '-p', 'use_sim_time:=true']
     if use_act:
         acts.append(ExecuteProcess(cmd=[a['python'], os.path.join(NEURAL, 'nodes', 'actuator_model.py')] + ros +
@@ -96,6 +96,7 @@ def generate_launch_description():
         DeclareLaunchArgument('output_dir', default_value='/tmp/apex_drive'),
         DeclareLaunchArgument('label', default_value=''),
         DeclareLaunchArgument('gui', default_value='false'),
+        DeclareLaunchArgument('chase_cam', default_value='false'),
         DeclareLaunchArgument('actuator', default_value='true'),
         DeclareLaunchArgument('latency', default_value='0.08'),
         DeclareLaunchArgument('delta_bias', default_value='0.02'),

@@ -51,7 +51,7 @@ def launch_setup(context):
     x, y, yaw = spawn_pose(os.path.join(gz_share, 'config', 'track.json'),
                            start_s, direction, lane)
     robot_description = xacro.process_file(
-        os.path.join(desc_share, 'urdf', 'apex.urdf.xacro'), mappings={'sim': 'true'}).toxml()
+        os.path.join(desc_share, 'urdf', 'apex.urdf.xacro'), mappings={'sim': 'true', 'chase_cam': LaunchConfiguration('chase_cam').perform(context)}).toxml()
 
     gz_args = ['-r', '-v', '2', world] if gui else ['-r', '-s', '-v', '2', '--headless-rendering', world]
     return [
@@ -80,6 +80,8 @@ def generate_launch_description():
         DeclareLaunchArgument('lane', default_value='right'),
         DeclareLaunchArgument('start_s', default_value='33.5'),
         DeclareLaunchArgument('rviz', default_value='false'),
+        DeclareLaunchArgument('chase_cam', default_value='false',
+                              description='cámara de seguimiento /chase/image (solo para videos)'),
         # modelos propios (model://) y mallas del URDF (package://apex_description/...)
         AppendEnvironmentVariable('GZ_SIM_RESOURCE_PATH', os.path.join(gz_share, 'models')),
         AppendEnvironmentVariable('GZ_SIM_RESOURCE_PATH', os.path.dirname(desc_share)),
