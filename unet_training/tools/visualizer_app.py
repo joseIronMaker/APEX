@@ -24,6 +24,7 @@ from flask import Flask, render_template_string, jsonify
 BASE_DIR = os.path.join(os.path.dirname(__file__), '..')
 sys.path.insert(0, os.path.join(BASE_DIR, 'models', 'v2'))
 sys.path.insert(0, os.path.join(BASE_DIR, 'models', 'v3'))
+sys.path.insert(0, os.path.join(BASE_DIR, 'models', 'v4'))
 
 app = Flask(__name__)
 
@@ -46,6 +47,18 @@ def load_model(version):
         from unet_model_v3 import LaneUNetV3
         model = LaneUNetV3(in_channels=1, num_classes=3).to(device)
         weights = os.path.join(BASE_DIR, 'models', 'v3', 'output', 'unet_v3_best.pth')
+    elif version == 'v4':
+        from unet_model_v4 import LaneUNetV4
+        model = LaneUNetV4(in_channels=1, num_classes=3).to(device)
+        weights = os.path.join(BASE_DIR, 'models', 'v4', 'output', 'unet_v4_best.pth')
+    elif version == 'v42ft':
+        from unet_model_v4 import LaneUNetV4
+        model = LaneUNetV4(in_channels=1, num_classes=3).to(device)
+        weights = os.path.join(BASE_DIR, 'models', 'v4', 'output_v42_ft', 'unet_v4_best.pth')
+    elif version == 'v43ft':
+        from unet_model_v4 import LaneUNetV4
+        model = LaneUNetV4(in_channels=1, num_classes=3).to(device)
+        weights = os.path.join(BASE_DIR, 'models', 'v4', 'output_v43_ft', 'output_v43_ft', 'unet_v4_best.pth')
     else:
         raise ValueError(f'Unknown version: {version}')
 
@@ -293,7 +306,7 @@ go(0);
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('--model', default='v2', choices=['v2', 'v3'])
+    parser.add_argument('--model', default='v2', choices=['v2', 'v3', 'v4', 'v42ft', 'v43ft'])
     parser.add_argument('--data', default=os.path.join(BASE_DIR, 'data'))
     parser.add_argument('--port', type=int, default=8080)
     parser.add_argument('--filter', default='original')
